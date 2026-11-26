@@ -586,6 +586,8 @@ void RandomPlayerbotFactory::CreateRandomBots()
 
         // Clean up character data
         CharacterDatabase.PExecute("DELETE FROM character_queststatus WHERE guid NOT IN (SELECT guid FROM characters)");
+        CharacterDatabase.PExecute("DELETE FROM character_queststatus_objectives WHERE guid NOT IN (SELECT guid FROM characters)");
+        CharacterDatabase.PExecute("DELETE FROM character_queststatus_objectives_spawn_tracking WHERE guid NOT IN (SELECT guid FROM characters)");
         CharacterDatabase.PExecute("DELETE FROM character_queststatus_rewarded WHERE guid NOT IN (SELECT guid FROM characters)");
         CharacterDatabase.PExecute("DELETE FROM character_reputation WHERE guid NOT IN (SELECT guid FROM characters)");
         CharacterDatabase.PExecute("DELETE FROM character_skills WHERE guid NOT IN (SELECT guid FROM characters)");
