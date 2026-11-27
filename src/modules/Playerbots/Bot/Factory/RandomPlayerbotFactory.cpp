@@ -563,6 +563,24 @@ void RandomPlayerbotFactory::EnsureBnetAccounts()
         TC_LOG_INFO("playerbots", "Linked {} random bot account(s) to battle.net accounts", linked);
 }
 
+// Writes the real character count into auth.realmcharacters.numchars for every random bot
+// account. Core reads that column (AccountMgr::GetCharactersCount), while the bot pool creates
+// characters without the client handler that updates it; without this sync every boot sees
+// all accounts as empty and creates the roster again.
+void RandomPlayerbotFactory::SyncRealmCharacterCounts()
+{
+    for (uint32 accountId : sPlayerbotAIConfig.RandomBotAccounts)
+    {
+        uint32 count = 0;
+        if (QueryResult result = CharacterDatabase.PQuery(
+                "SELECT COUNT(*) FROM characters WHERE account = {}", accountId))
+            count = PlayerbotFieldGet<uint32>(result->Fetch()[0]);
+
+        LoginDatabase.DirectPExecute(
+            "UPDATE realmcharacters SET numchars = {} WHERE acctid = {}", count, accountId);
+    }
+}
+
 void RandomPlayerbotFactory::CreateRandomBots()
 {
     /* multi-thread here is meaningless? since the async db operations */
@@ -868,7 +886,15 @@ void RandomPlayerbotFactory::CreateRandomBots()
 
         sPlayerbotAIConfig.RandomBotAccounts.push_back(accountId);
 
-        uint32 count = AccountMgr::GetCharactersCount(accountId);
+        // The core counter lives in auth.realmcharacters.numchars, but CreateRandomBot saves
+        // the character directly and never goes through the client's creation handler that
+        // maintains it. Counting the rows in characters keeps the pool stable across boots;
+        // SyncRealmCharacterCounts() writes the value back for the core's own checks.
+        uint32 count = 0;
+        if (QueryResult countResult = CharacterDatabase.PQuery(
+                "SELECT COUNT(*) FROM characters WHERE account = {}", accountId))
+            count = PlayerbotFieldGet<uint32>(countResult->Fetch()[0]);
+
         if (count >= 10)
         {
             continue;
@@ -914,16 +940,29 @@ void RandomPlayerbotFactory::CreateRandomBots()
                                                 sWorld->GetDefaultDbcLocale(), 0, false, true);
         sessionBots.push_back(session);
 
-        for (uint8 cls = CLASS_WARRIOR; cls < MAX_CLASSES - count; ++cls)
+        // Fill the account up to 10 characters. The old bound was MAX_CLASSES - count, which
+        // kept the 3.3.5 meaning of MAX_CLASSES (11) but the 12.x value is 16, so every boot
+        // added five more characters once the account had nine. Fill to a fixed cap instead.
+        uint32 constexpr maxCharsPerAccount = 10;
+        uint32 remaining = maxCharsPerAccount > count ? maxCharsPerAccount - count : 0;
+
+        static std::vector<uint8> const playableClasses = []
         {
-            // skip nonexistent classes
-            if (!((1 << (cls - 1)) & CLASSMASK_ALL_PLAYABLE) || !sChrClassesStore.LookupEntry(cls))
-                continue;
+            std::vector<uint8> classes;
+            for (uint8 cls = CLASS_WARRIOR; cls < MAX_CLASSES; ++cls)
+            {
+                if (!((1 << (cls - 1)) & CLASSMASK_ALL_PLAYABLE) || !sChrClassesStore.LookupEntry(cls))
+                    continue;
+                if ((1 << (cls - 1)) & sWorld->getIntConfig(CONFIG_CHARACTER_CREATING_DISABLED_CLASSMASK))
+                    continue;
+                classes.push_back(cls);
+            }
+            return classes;
+        }();
 
-            // skip disabled with config classes
-            if ((1 << (cls - 1)) & sWorld->getIntConfig(CONFIG_CHARACTER_CREATING_DISABLED_CLASSMASK))
-                continue;
-
+        for (uint32 created = 0; created < remaining && !playableClasses.empty(); ++created)
+        {
+            uint8 const cls = playableClasses[urand(0, playableClasses.size() - 1)];
             Player* playerBot = factory.CreateRandomBot(session, cls, nameCache);
             if (!playerBot)
             {
@@ -954,6 +993,9 @@ void RandomPlayerbotFactory::CreateRandomBots()
 
     for (WorldSession* session : sessionBots)
         delete session;
+
+    // Keep the auth-side character counters in step with the characters table.
+    SyncRealmCharacterCounts();
 
     for (uint32 accountId : sPlayerbotAIConfig.RandomBotAccounts)
     {
