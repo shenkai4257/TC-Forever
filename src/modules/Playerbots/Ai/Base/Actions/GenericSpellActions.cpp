@@ -501,12 +501,6 @@ bool CastVehicleSpellAction::Execute(Event /*event*/)
     return botAI->CastVehicleSpell(spellId, GetTarget());
 }
 
-bool CastEveryManForHimselfAction::isPossible()
-{
-    uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-    return spellId && !HasSpellOrCategoryCooldown(bot, spellId);
-}
-
 bool CastWillOfTheForsakenAction::isPossible()
 {
     uint32 spellId = AI_VALUE2(uint32, "spell id", spell);

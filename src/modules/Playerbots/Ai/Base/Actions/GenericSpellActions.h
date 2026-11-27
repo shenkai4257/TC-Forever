@@ -282,23 +282,9 @@ private:
     uint32 shootSpellId;
 };
 
-class CastLifeBloodAction : public CastHealingSpellAction
-{
-public:
-    CastLifeBloodAction(PlayerbotAI* botAI) : CastHealingSpellAction(botAI, "lifeblood") {}
-};
-
-class CastGiftOfTheNaaruAction : public CastHealingSpellAction
-{
-public:
-    CastGiftOfTheNaaruAction(PlayerbotAI* botAI) : CastHealingSpellAction(botAI, "gift of the naaru") {}
-};
-
-class CastArcaneTorrentAction : public CastBuffSpellAction
-{
-public:
-    CastArcaneTorrentAction(PlayerbotAI* botAI) : CastBuffSpellAction(botAI, "arcane torrent") {}
-};
+// Removed with the 1.60 cleanup: lifeblood (goblin), gift of the naaru (draenei),
+// arcane torrent (blood elf) and every man for himself (WotLK human) are racial spells of
+// races/spells that do not exist in the 71037 client.
 
 class CastWarStompAction : public CastMeleeSpellAction
 {
@@ -316,15 +302,6 @@ class CastBerserkingAction : public CastBuffSpellAction
 {
 public:
     CastBerserkingAction(PlayerbotAI* botAI) : CastBuffSpellAction(botAI, "berserking") {}
-};
-
-class CastEveryManForHimselfAction : public CastSpellAction
-{
-public:
-    CastEveryManForHimselfAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "every man for himself") {}
-
-    std::string const GetTargetName() override { return "self target"; }
-    bool isPossible() override;
 };
 
 class CastWillOfTheForsakenAction : public CastSpellAction

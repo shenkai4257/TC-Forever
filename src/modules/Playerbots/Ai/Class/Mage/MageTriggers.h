@@ -57,12 +57,6 @@ public:
 
 // Proc and Boost Triggers
 
-class FirestarterTrigger : public HasAuraTrigger
-{
-public:
-    FirestarterTrigger(PlayerbotAI* botAI) : HasAuraTrigger(botAI, "firestarter") {}
-};
-
 class CombustionTrigger : public BoostTrigger
 {
 public:

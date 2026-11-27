@@ -718,9 +718,6 @@ bool IsDpsCooldownAction(Player* bot, Action* action)
 
     switch (bot->GetRace())
     {
-        case RACE_BLOODELF:
-            return dynamic_cast<CastArcaneTorrentAction*>(action);
-
         case RACE_ORC:
             return dynamic_cast<CastBloodFuryAction*>(action);
 

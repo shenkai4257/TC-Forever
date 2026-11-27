@@ -95,7 +95,6 @@ public:
         creators["frost ward"] = &MageTriggerFactoryInternal::frost_ward;
         creators["frost nova on target"] = &MageTriggerFactoryInternal::frost_nova_on_target;
         creators["frostbite on target"] = &MageTriggerFactoryInternal::frostbite_on_target;
-        creators["firestarter"] = &MageTriggerFactoryInternal::firestarter;
         creators["improved scorch"] = &MageTriggerFactoryInternal::improved_scorch;
         creators["flamestrike nearby"] = &MageTriggerFactoryInternal::flamestrike_nearby;
         creators["flamestrike active and medium aoe"] = &MageTriggerFactoryInternal::flamestrike_blizzard;
@@ -129,7 +128,6 @@ private:
     static Trigger* frost_nova_on_target(PlayerbotAI* botAI) { return new FrostNovaOnTargetTrigger(botAI); }
     static Trigger* frostbite_on_target(PlayerbotAI* botAI) { return new FrostbiteOnTargetTrigger(botAI); }
     static Trigger* improved_scorch(PlayerbotAI* botAI) { return new ImprovedScorchTrigger(botAI); }
-    static Trigger* firestarter(PlayerbotAI* botAI) { return new FirestarterTrigger(botAI); }
     static Trigger* flamestrike_nearby(PlayerbotAI* botAI) { return new FlamestrikeNearbyTrigger(botAI); }
     static Trigger* flamestrike_blizzard(PlayerbotAI* botAI) { return new FlamestrikeBlizzardTrigger(botAI); }
     static Trigger* blizzard_channel_check(PlayerbotAI* botAI) { return new BlizzardChannelCheckTrigger(botAI); }

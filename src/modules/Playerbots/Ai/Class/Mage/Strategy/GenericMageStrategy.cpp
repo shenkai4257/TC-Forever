@@ -163,7 +163,6 @@ void MageAoeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
                                       NextAction("blizzard", 22.0f) }));
 
         triggers.push_back(new TriggerNode("flamestrike active and medium aoe", { NextAction("blizzard", 24.0f) }));
-        triggers.push_back(new TriggerNode("firestarter", { NextAction("flamestrike", 40.0f) }));
         }
     else if (tab == MAGE_TAB_FROST)
     {
