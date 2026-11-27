@@ -165,7 +165,7 @@ bool RpgTaxiAction::Execute(Event /*event*/)
     bot->GetSession()->HandleCancelMountAuraOpcode(cancelMount);
 
     uint32 node =
-        sObjectMgr->GetNearestTaxiNode(guidP.GetPositionX(), guidP.GetPositionY(), guidP.GetPositionZ(), guidP.WorldPosition::GetMapId(), bot->GetTeamId());
+        sObjectMgr->GetNearestTaxiNode(guidP.GetPositionX(), guidP.GetPositionY(), guidP.GetPositionZ(), guidP.WorldPosition::GetMapId(), bot->GetTeam());
 
     std::vector<uint32> nodes;
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
@@ -223,7 +223,7 @@ bool RpgDiscoverAction::Execute(Event /*event*/)
     GuidPosition guidP = rpg->guidP();
 
     uint32 node =
-        sObjectMgr->GetNearestTaxiNode(guidP.GetPositionX(), guidP.GetPositionY(), guidP.GetPositionZ(), guidP.WorldPosition::GetMapId(), bot->GetTeamId());
+        sObjectMgr->GetNearestTaxiNode(guidP.GetPositionX(), guidP.GetPositionY(), guidP.GetPositionZ(), guidP.WorldPosition::GetMapId(), bot->GetTeam());
 
     if (!node)
         return false;

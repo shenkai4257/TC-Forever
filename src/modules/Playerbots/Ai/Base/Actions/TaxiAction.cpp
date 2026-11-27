@@ -51,7 +51,7 @@ bool TaxiAction::Execute(Event event)
 
         bot->GetSession()->SendLearnNewTaxiNode(npc);
         uint32 curloc = sObjectMgr->GetNearestTaxiNode(npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ(),
-                                                       npc->GetMapId(), bot->GetTeamId());
+                                                       npc->GetMapId(), bot->GetTeam());
 
         TC_LOG_INFO("playerbots", "[taxi] flightmaster '{}' dist {:.1f}, current node {}, destination {}",
             npc->GetName(), bot->GetDistance(npc), curloc,
@@ -96,7 +96,7 @@ bool TaxiAction::Execute(Event event)
                     // path needs the node the bot stands at as its source.
                     uint32 const from = sObjectMgr->GetNearestTaxiNode(
                         npcPtr->GetPositionX(), npcPtr->GetPositionY(), npcPtr->GetPositionZ(),
-                        npcPtr->GetMapId(), bot->GetTeamId());
+                        npcPtr->GetMapId(), bot->GetTeam());
                     std::vector<uint32> path = { from, movement.taxiNodes.back() };
                     bool const ok = bot->ActivateTaxiPathTo(path, npcPtr, 0);
                     TC_LOG_INFO("playerbots", "[taxi] timed take-off: ActivateTaxiPathTo({}, {}) -> {} (moving {}, in combat {})",

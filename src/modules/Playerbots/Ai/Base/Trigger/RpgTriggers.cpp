@@ -47,7 +47,7 @@ bool RpgTaxiTrigger::IsActive()
 
     uint32 node =
         sObjectMgr->GetNearestTaxiNode(guidP.GetPositionX(), guidP.GetPositionY(), guidP.GetPositionZ(),
-                                       guidP.WorldPosition::GetMapId(), bot->GetTeamId());
+                                       guidP.WorldPosition::GetMapId(), bot->GetTeam());
 
     if (!node)
         return false;
@@ -70,7 +70,7 @@ bool RpgDiscoverTrigger::IsActive()
 
     uint32 node =
         sObjectMgr->GetNearestTaxiNode(guidP.GetPositionX(), guidP.GetPositionY(), guidP.GetPositionZ(),
-                                       guidP.WorldPosition::GetMapId(), bot->GetTeamId());
+                                       guidP.WorldPosition::GetMapId(), bot->GetTeam());
 
     if (bot->m_taxi.IsTaximaskNodeKnown(node))
         return false;

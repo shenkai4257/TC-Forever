@@ -2813,7 +2813,7 @@ void TravelMgr::PrepareDestinationCache()
                     FlightMasterInfo info;
                     info.pos = pos;
                     info.zoneId = areaId;
-                    info.taxiNodeId = sObjectMgr->GetNearestTaxiNode(x, y, z, mapId, TEAM_HORDE);
+                    info.taxiNodeId = sObjectMgr->GetNearestTaxiNode(x, y, z, mapId, HORDE);
                     info.templateEntry = templateEntry;
                     info.dbGuid = guid;
                     hordeFlightMasterCache[guid] = info;
@@ -2824,7 +2824,7 @@ void TravelMgr::PrepareDestinationCache()
                     FlightMasterInfo info;
                     info.pos = pos;
                     info.zoneId = areaId;
-                    info.taxiNodeId = sObjectMgr->GetNearestTaxiNode(x, y, z, mapId, TEAM_ALLIANCE);
+                    info.taxiNodeId = sObjectMgr->GetNearestTaxiNode(x, y, z, mapId, ALLIANCE);
                     info.templateEntry = templateEntry;
                     info.dbGuid = guid;
                     allianceFlightMasterCache[guid] = info;
