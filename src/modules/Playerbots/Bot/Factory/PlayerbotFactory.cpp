@@ -3049,8 +3049,71 @@ void PlayerbotFactory::InitAvailableSpells()
         if (uint32(bot->GetSpellMap().size()) == before)
             break;
     }
-    // Profession recipes are not taught here: the requirement is the class spells of the bot's level
-    // (the profession skill itself comes from InitTradeSkills; a recipe is picked up when crafting).
+
+    InitTradeRecipes();
+}
+
+void PlayerbotFactory::InitTradeRecipes()
+{
+    // Recipes of the bot's own professions, gated by the profession's skill value (InitTradeSkills sets it to
+    // level * 5, so a higher-level bot knows the higher recipes, as a character that levelled the profession
+    // would). Trainer::TeachAvailableSpellsFree cannot be used here: it only lets class skill lines through and
+    // skips every profession row, and Trainer::CanTeachSpell is private. The gates below mirror the relevant
+    // part of Trainer::GetSpellState (profession trainers teach no pet spells): class mask, race/class fit,
+    // skill rank, prerequisite recipes, level. IsTrainerSpellAllowedForBot limits the recipes to the bot's two
+    // primary professions and the secondaries.
+    // Rounds: a recipe whose prerequisite is taught later in the trainer's list is refused on the first pass.
+    if (!sRandomPlayerbotMgr.IsRandomBot(bot))
+        return;
+
+    static std::vector<uint32> tradeTrainerIds;
+    if (tradeTrainerIds.empty())
+    {
+        for (auto const& [trainerId, trainer] : sObjectMgr->GetTrainers())
+            if (trainer.GetType() == Trainer::Type::Tradeskill)
+                tradeTrainerIds.push_back(trainerId);
+    }
+
+    uint32 const classMask = bot->GetClassMask();
+    uint32 const level = bot->GetLevel();
+
+    for (uint8 round = 0; round < 3; ++round)
+    {
+        uint32 const before = uint32(bot->GetSpellMap().size());
+        for (uint32 trainerId : tradeTrainerIds)
+        {
+            Trainer::Trainer const* trainer = sObjectMgr->GetTrainer(trainerId);
+            if (!trainer)
+                continue;
+
+            for (Trainer::Spell const& trainerSpell : trainer->GetSpells())
+            {
+                if (!IsTrainerSpellAllowedForBot(bot, trainer, &trainerSpell))
+                    continue;
+
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(trainerSpell.SpellId, DIFFICULTY_NONE);
+                if (!spellInfo)
+                    continue;
+                if (bot->HasSpell(trainerSpell.SpellId))
+                    continue;
+                if (!(trainer->GetClassMask() & classMask))
+                    continue;
+                if (!bot->IsSpellFitByClassAndRace(trainerSpell.SpellId))
+                    continue;
+                if (trainerSpell.ReqSkillLine && bot->GetBaseSkillValue(trainerSpell.ReqSkillLine) < trainerSpell.ReqSkillRank)
+                    continue;
+                if (std::any_of(trainerSpell.ReqAbility.begin(), trainerSpell.ReqAbility.end(),
+                                [this](int32 req) { return req && !bot->HasSpell(req); }))
+                    continue;
+                if (level < trainerSpell.ReqLevel)
+                    continue;
+
+                bot->LearnSpell(trainerSpell.SpellId, false);
+            }
+        }
+        if (uint32(bot->GetSpellMap().size()) == before)
+            break;
+    }
 }
 
 void PlayerbotFactory::InitClassSpells()
