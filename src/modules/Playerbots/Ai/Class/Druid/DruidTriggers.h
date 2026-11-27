@@ -115,7 +115,10 @@ public:
 class FaerieFireFeralTrigger : public DebuffTrigger
 {
 public:
-    FaerieFireFeralTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "faerie fire (feral)") {}
+    // 1.60 has a single "faerie fire" spell (770); the feral variant (16857) is not in the
+    // 71037 client. The trigger name keeps the "(feral)" suffix for the bear/cat strategies.
+    FaerieFireFeralTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "faerie fire") {}
+    std::string const getName() override { return "faerie fire (feral)"; }
 
     bool IsActive() override
     {

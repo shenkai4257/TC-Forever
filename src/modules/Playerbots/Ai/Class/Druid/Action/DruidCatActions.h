@@ -18,7 +18,10 @@ class PlayerbotAI;
 class CastFeralChargeCatAction : public CastReachTargetSpellAction
 {
 public:
-    CastFeralChargeCatAction(PlayerbotAI* botAI) : CastReachTargetSpellAction(botAI, "feral charge - cat", 1.5f) {}
+    // 1.60 names this spell "feral charge (cat)" (414924); the action key keeps the module's
+    // "feral charge - cat" spelling so the cat strategy's creators/NextAction stay unchanged.
+    CastFeralChargeCatAction(PlayerbotAI* botAI) : CastReachTargetSpellAction(botAI, "feral charge (cat)", 1.5f) {}
+    std::string const getName() override { return "feral charge - cat"; }
 
     bool isUseful() override
     {

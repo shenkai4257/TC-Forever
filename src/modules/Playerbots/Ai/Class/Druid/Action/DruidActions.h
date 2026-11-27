@@ -23,7 +23,11 @@ public:
 class CastFaerieFireFeralAction : public CastSpellAction
 {
 public:
-    CastFaerieFireFeralAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "faerie fire (feral)") {}
+    // 1.60 has a single "faerie fire" spell (770); the separate feral variant (16857) does not
+    // exist in the 71037 client. The action name keeps the "(feral)" suffix so the bear/cat
+    // strategies' creators/NextAction keys stay unchanged.
+    CastFaerieFireFeralAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "faerie fire") {}
+    std::string const getName() override { return "faerie fire (feral)"; }
 };
 
 class CastRejuvenationAction : public CastHealingSpellAction
