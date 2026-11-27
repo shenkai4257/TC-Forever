@@ -74,7 +74,10 @@ public:
 class CastSwipeCatAction : public CastMeleeSpellAction
 {
 public:
-    CastSwipeCatAction(PlayerbotAI* botAI) : CastMeleeSpellAction(botAI, "swipe (cat)") {}
+    // 1.60 has a single "swipe" spell for both forms; the action name keeps the "(cat)" suffix
+    // so the cat strategy's creators/NextAction keys stay unchanged.
+    CastSwipeCatAction(PlayerbotAI* botAI) : CastMeleeSpellAction(botAI, "swipe") {}
+    std::string const getName() override { return "swipe (cat)"; }
 
     bool isUseful() override
     {

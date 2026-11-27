@@ -57,7 +57,7 @@ bool HandOfFreedomOnPartyTrigger::IsActive()
         bot->GetExactDist2dSq(target->GetPositionX(), target->GetPositionY()) > 30.0f * 30.0f)
         return false;
 
-    if (!botAI->CanCastSpell("hand of freedom", target))
+    if (!botAI->CanCastSpell("blessing of freedom", target))
         return false;
 
     return !ai::paladin::HasAnyPaladinHandFromCaster(target, bot) && botAI->IsMovementImpaired(target);

@@ -265,8 +265,10 @@ public:
 class CastHandOfFreedomOnPartyAction : public CastBuffSpellAction, public PartyMemberActionNameSupport
 {
 public:
+    // 1.60 names this spell "blessing of freedom" (1044); the action name keeps the module's
+    // established "hand of freedom on party" key so strategy references stay unchanged.
     CastHandOfFreedomOnPartyAction(PlayerbotAI* botAI)
-        : CastBuffSpellAction(botAI, "hand of freedom"), PartyMemberActionNameSupport("hand of freedom") {}
+        : CastBuffSpellAction(botAI, "blessing of freedom"), PartyMemberActionNameSupport("hand of freedom") {}
 
     Unit* GetTarget() override;
     Value<Unit*>* GetTargetValue() override;

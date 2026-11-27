@@ -54,7 +54,10 @@ public:
 class CastSwipeBearAction : public CastMeleeSpellAction
 {
 public:
-    CastSwipeBearAction(PlayerbotAI* botAI) : CastMeleeSpellAction(botAI, "swipe (bear)") {}
+    // 1.60 has a single "swipe" spell for both forms; the action name keeps the "(bear)" suffix
+    // so the bear strategy's creators/NextAction keys stay unchanged.
+    CastSwipeBearAction(PlayerbotAI* botAI) : CastMeleeSpellAction(botAI, "swipe") {}
+    std::string const getName() override { return "swipe (bear)"; }
 };
 
 class CastLacerateAction : public CastMeleeSpellAction
