@@ -83,16 +83,6 @@ CREATE TABLE IF NOT EXISTS `playerbots_dungeon_suggestion_strategy` (
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3 ROW_FORMAT=FIXED COMMENT='Playerbot dungeon suggestion strategies'
 ;
 
-CREATE TABLE IF NOT EXISTS `playerbots_enchants` (
-  `class` tinyint NOT NULL,
-  `spec` tinyint NOT NULL,
-  `spellid` int NOT NULL,
-  `slotid` tinyint NOT NULL DEFAULT '1',
-  `name` varchar(255) NOT NULL COMMENT 'name of the enchant',
-  PRIMARY KEY (`class`,`spec`,`spellid`,`slotid`)
-) ENGINE=InnoDB DEFAULT CHARSET=latin1
-;
-
 CREATE TABLE IF NOT EXISTS `playerbots_equip_cache` (
   `id` int NOT NULL AUTO_INCREMENT,
   `clazz` tinyint NOT NULL,

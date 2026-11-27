@@ -122,7 +122,6 @@ void RandomItemMgr::Init()
     BuildCacheFood();
     BuildCachePotion();
     BuildCacheTrade();
-    LoadEnchantmentPool();
 }
 
 void RandomItemMgr::InitAfterAhBot()
@@ -1038,15 +1037,6 @@ float RandomItemMgr::GetItemRarity(uint32 itemId) const
     return itr != rarityCache.end() ? itr->second : 0.0f;
 }
 
-std::vector<uint32> const& RandomItemMgr::GetEnchantmentPool(uint32 entry) const
-{
-    static std::vector<uint32> const empty;
-    auto it = enchPoolCache.find(entry);
-    if (it == enchPoolCache.end())
-        return empty;
-    return it->second;
-}
-
 bool RandomItemMgr::CanEquipArmor(ItemTemplate const* proto, uint8 clazz, uint32 level) const
 {
     // skip null proto or invalid class
@@ -1776,18 +1766,6 @@ bool RandomItemMgr::LoadCacheRarity()
     TC_LOG_INFO("server.loading", " ");
 
     return true;
-}
-
-void RandomItemMgr::LoadEnchantmentPool()
-{
-    enchPoolCache.clear();
-
-    // 3.3.5 kept random-suffix pools in world.item_enchantment_template, which the
-    // 12.x world schema does not have (1.60 enchantments live in the hotfixes DB2
-    // tables). Querying it makes the core abort on ER_NO_SUCH_TABLE, so the pool
-    // stays empty until a 1.60 mapping is written; callers then report "no suffix".
-    TC_LOG_WARN("playerbots", "item_enchantment_template is not part of the 12.x world schema; "
-        "random suffix evaluation stays disabled");
 }
 
 void RandomItemMgr::BuildCacheRandomItem()

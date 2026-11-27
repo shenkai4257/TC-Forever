@@ -909,15 +909,6 @@ void PlayerbotFactory::Randomize(bool incremental)
     if (pmo)
         pmo->finish();
 
-    // if (bot->GetLevel() >= sPlayerbotAIConfig.MinEnchantingBotLevel)
-    // {
-    //     pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_Enchant");
-    //     TC_LOG_INFO("playerbots", "Initializing enchant templates...");
-    //     LoadEnchantContainer();
-    //     if (pmo)
-    //         pmo->finish();
-    // }
-
     pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_Ammo");
     TC_LOG_DEBUG("playerbots", "Initializing ammo...");
     InitAmmo();
@@ -958,14 +949,6 @@ void PlayerbotFactory::Randomize(bool incremental)
     {
         ApplyEnchants();
     }
-    // {
-    // pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_EnchantTemplate");
-    // TC_LOG_INFO("playerbots", "Initializing enchant templates...");
-    // ApplyEnchantTemplate();
-    // if (pmo)
-    //     pmo->finish();
-    // }
-
     pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_Inventory");
     TC_LOG_DEBUG("playerbots", "Initializing inventory...");
     // InitInventory();
@@ -4118,105 +4101,6 @@ void PlayerbotFactory::InitImmersive()
     }
 }
 
-void PlayerbotFactory::ApplyEnchantTemplate()
-{
-    uint8 tab = AiFactory::GetPlayerSpecTab(bot);
-
-    switch (bot->GetClass())
-    {
-        case CLASS_WARRIOR:
-            if (tab == 2)
-                ApplyEnchantTemplate(12);
-            else if (tab == 1)
-                ApplyEnchantTemplate(11);
-            else
-                ApplyEnchantTemplate(10);
-            break;
-        case CLASS_DRUID:
-            if (tab == 2)
-                ApplyEnchantTemplate(112);
-            else if (tab == 0)
-                ApplyEnchantTemplate(110);
-            else
-                ApplyEnchantTemplate(111);
-            break;
-        case CLASS_SHAMAN:
-            if (tab == 0)
-                ApplyEnchantTemplate(70);
-            else if (tab == 2)
-                ApplyEnchantTemplate(71);
-            else
-                ApplyEnchantTemplate(72);
-            break;
-        case CLASS_PALADIN:
-            if (tab == 0)
-                ApplyEnchantTemplate(20);
-            else if (tab == 2)
-                ApplyEnchantTemplate(22);
-            else if (tab == 1)
-                ApplyEnchantTemplate(21);
-            break;
-        case CLASS_HUNTER:
-            ApplyEnchantTemplate(30);
-            break;
-        case CLASS_ROGUE:
-            ApplyEnchantTemplate(40);
-            break;
-        case CLASS_MAGE:
-            ApplyEnchantTemplate(80);
-            break;
-        case CLASS_WARLOCK:
-            ApplyEnchantTemplate(90);
-            break;
-        case CLASS_PRIEST:
-            ApplyEnchantTemplate(50);
-            break;
-    }
-}
-
-void PlayerbotFactory::ApplyEnchantTemplate(uint8 spec)
-{
-    for (EnchantContainer::const_iterator itr = GetEnchantContainerBegin(); itr != GetEnchantContainerEnd(); ++itr)
-        if ((*itr).ClassId == bot->GetClass() && (*itr).SpecId == spec)
-        {
-            uint32 spellid = (*itr).SpellId;
-            uint32 slot = (*itr).SlotId;
-            Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-            if (!pItem || !pItem->IsInWorld() || !pItem->GetOwner() || !pItem->GetOwner()->IsInWorld() ||
-                !pItem->GetOwner()->GetSession())
-                return;
-
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
-            if (!spellInfo)
-                return;
-
-            if (spellInfo->GetEffects().empty())
-                return;
-
-            uint32 enchantid = GetEffectOrDefault(spellInfo, SpellEffIndex(0)).MiscValue;
-            if (!enchantid)
-            {
-                // TC_LOG_ERROR("playerbots", "{}: Invalid enchantid ", enchantid, " report to devs",
-                // bot->GetName().c_str());
-                return;
-            }
-
-            if (!((1 << pItem->GetTemplate()->GetSubClass()) & spellInfo->EquippedItemSubClassMask) &&
-                !((1 << pItem->GetTemplate()->GetInventoryType()) & spellInfo->EquippedItemInventoryTypeMask))
-            {
-                // TC_LOG_ERROR("playerbots", "{}: items could not be enchanted, wrong item type equipped",
-                // bot->GetName().c_str());
-                return;
-            }
-
-            bot->ApplyEnchantment(pItem, PERM_ENCHANTMENT_SLOT, false);
-            pItem->SetEnchantment(PERM_ENCHANTMENT_SLOT, enchantid, 0, 0);
-            bot->ApplyEnchantment(pItem, PERM_ENCHANTMENT_SLOT, true);
-        }
-    // botAI->EnchantItemT((*itr).SpellId, (*itr).SlotId);
-    // const SpellItemEnchantmentEntry* a = sSpellItemEnchantmentStore.LookupEntry(1);
-}
-
 void PlayerbotFactory::ApplyEnchants()
 {
     // Permanent enchants only.
@@ -4363,27 +4247,6 @@ std::vector<InventoryType> PlayerbotFactory::GetPossibleInventoryTypeListBySlot(
             break;
     }
     return ret;
-}
-
-void PlayerbotFactory::LoadEnchantContainer()
-{
-    m_EnchantContainer.clear();
-
-    if (QueryResult result = WorldDatabase.Query("SELECT class, spec, spellid, slotid FROM playerbots_enchants"))
-    {
-        do
-        {
-            Field* fields = result->Fetch();
-
-            EnchantTemplate pEnchant;
-            pEnchant.ClassId = PlayerbotFieldGet<uint8>(fields[0]);
-            pEnchant.SpecId = PlayerbotFieldGet<uint8>(fields[1]);
-            pEnchant.SpellId = PlayerbotFieldGet<uint32>(fields[2]);
-            pEnchant.SlotId = PlayerbotFieldGet<uint8>(fields[3]);
-
-            m_EnchantContainer.push_back(std::move(pEnchant));
-        } while (result->NextRow());
-    }
 }
 
 void PlayerbotFactory::IterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask)

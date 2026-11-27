@@ -10,7 +10,7 @@ exist before the module first runs.
 
 | database | tables |
 |---|---|
-| `world` | `ai_playerbot_texts`, `ai_playerbot_texts_chance`, `playerbots_bis_gear`, `playerbots_dungeon_suggestion_abbrevation`, `playerbots_dungeon_suggestion_definition`, `playerbots_dungeon_suggestion_strategy`, `playerbots_enchants`, `playerbots_equip_cache`, `playerbots_item_info_cache`, `playerbots_preferred_mounts`, `playerbots_rarity_cache`, `playerbots_rnditem_cache`, `playerbots_rpg_races`, `playerbots_tele_cache`, `playerbots_weightscale_data`, `playerbots_weightscales` |
+| `world` | `ai_playerbot_texts`, `ai_playerbot_texts_chance`, `playerbots_bis_gear`, `playerbots_dungeon_suggestion_abbrevation`, `playerbots_dungeon_suggestion_definition`, `playerbots_dungeon_suggestion_strategy`, `playerbots_equip_cache`, `playerbots_item_info_cache`, `playerbots_preferred_mounts`, `playerbots_rarity_cache`, `playerbots_rnditem_cache`, `playerbots_rpg_races`, `playerbots_tele_cache`, `playerbots_weightscale_data`, `playerbots_weightscales` |
 | `characters` | `playerbots_account_keys`, `playerbots_account_links`, `playerbots_account_type`, `playerbots_custom_strategy`, `playerbots_db_store`, `playerbots_guild_names`, `playerbots_guild_tasks`, `playerbots_names`, `playerbots_random_bots` |
 
 ## Fresh install

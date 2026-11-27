@@ -23,16 +23,6 @@ namespace Trainer
 
 struct ItemTemplate;
 
-struct EnchantTemplate
-{
-    uint8 ClassId;
-    uint8 SpecId;
-    uint32 SpellId;
-    uint8 SlotId;
-};
-
-typedef std::vector<EnchantTemplate> EnchantContainer;
-
 // TODO: more spec/role
 /* classid+talenttree
 enum spec : uint8
@@ -203,16 +193,11 @@ private:
     Item* StoreItem(uint32 itemId, uint32 count);
     void InitImmersive();
     static void AddPrevQuests(uint32 questId, std::list<uint32>& questIds);
-    void LoadEnchantContainer();
-    void ApplyEnchantTemplate();
-    void ApplyEnchantTemplate(uint8 spec);
     std::vector<InventoryType> GetPossibleInventoryTypeListBySlot(EquipmentSlots slot);
     void IterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask = ITERATE_ITEMS_IN_BAGS);
     void IterateItemsInBags(IterateItemsVisitor* visitor);
     void IterateItemsInEquip(IterateItemsVisitor* visitor);
     void IterateItemsInBank(IterateItemsVisitor* visitor);
-    EnchantContainer::const_iterator GetEnchantContainerBegin() { return m_EnchantContainer.begin(); }
-    EnchantContainer::const_iterator GetEnchantContainerEnd() { return m_EnchantContainer.end(); }
     uint32 level;
     uint32 itemQuality;
     uint32 gearScoreLimit;
@@ -222,7 +207,6 @@ private:
     static std::vector<uint32> ccBreakTrinketCache;
 
 protected:
-    EnchantContainer m_EnchantContainer;
     Player* bot;
     PlayerbotAI* botAI;
 };
