@@ -130,7 +130,17 @@ void PacketHandlingHelper::AddPacket(WorldPacket const& packet)
     // assert(packet);
     // assert(packet.GetOpcode());
     if (handlers.find(packet.GetOpcode()) != handlers.end())
-        queue.push(WorldPacket(packet));
+    {
+        // 12.x inbound packets keep the 4-byte opcode at the start of the buffer and leave rpos
+        // after it; the action code (ported from 3.3.5, where the buffer held the payload alone)
+        // rewinds with rpos(0) and expects the payload there. Rebuild the packet from its unread
+        // part only, so socket packets and self-built packets (rpos 0) both start at the payload.
+        size_t const rpos = packet.rpos();
+        WorldPacket payload(packet.GetOpcode());
+        if (packet.size() > rpos)
+            payload.append(packet.data() + rpos, packet.size() - rpos);
+        queue.push(std::move(payload));
+    }
 }
 
 PlayerbotAI::PlayerbotAI()

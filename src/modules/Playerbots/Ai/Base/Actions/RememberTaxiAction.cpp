@@ -19,10 +19,20 @@ bool RememberTaxiAction::Execute(Event event)
         case CMSG_ACTIVATE_TAXI:
         {
             LastMovement& movement = context->GetValue<LastMovement&>("last taxi")->Get();
-            movement.taxiNodes.clear();
-            movement.taxiNodes.resize(2);
 
-            p >> movement.taxiMaster >> movement.taxiNodes[0] >> movement.taxiNodes[1];
+            // 1.60 client layout (WorldPackets::Taxi::ActivateTaxi::Read): vendor guid, the
+            // destination node, then the ground and flying mount ids. 3.3.5 carried from+to
+            // nodes here, and the old code read the second uint32 as the destination - that is
+            // the ground mount id (usually 0), so every follower built a broken taxi path and
+            // never took off with the master.
+            movement.taxiNodes.clear();
+            p >> movement.taxiMaster;
+
+            uint32 destination = 0;
+            p >> destination;
+            if (destination)
+                movement.taxiNodes.push_back(destination);
+
             return true;
         }
     }

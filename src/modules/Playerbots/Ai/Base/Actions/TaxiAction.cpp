@@ -72,9 +72,17 @@ bool TaxiAction::Execute(Event event)
             botAI->AddTimedEvent(
                 [bot = bot, &movement, npcGuid]() -> void
                 {
-                    if (Creature* npcPtr = ObjectAccessor::GetCreature(*bot, npcGuid))
-                        if (!movement.taxiNodes.empty())
-                            bot->ActivateTaxiPathTo(movement.taxiNodes, npcPtr, 0);
+                    Creature* npcPtr = ObjectAccessor::GetCreature(*bot, npcGuid);
+                    if (!npcPtr || movement.taxiNodes.empty())
+                        return;
+
+                    // The remembered taxi node is the destination only (1.60 client packet); the
+                    // path needs the node the bot stands at as its source.
+                    uint32 const from = sObjectMgr->GetNearestTaxiNode(
+                        npcPtr->GetPositionX(), npcPtr->GetPositionY(), npcPtr->GetPositionZ(),
+                        npcPtr->GetMapId(), bot->GetTeamId());
+                    std::vector<uint32> path = { from, movement.taxiNodes.back() };
+                    bot->ActivateTaxiPathTo(path, npcPtr, 0);
                 },
                 delay);
             botAI->SetNextCheckDelay(delay + 50);
@@ -115,13 +123,18 @@ bool TaxiAction::Execute(Event event)
             return bot->ActivateTaxiPathTo({entry->FromTaxiNode, entry->ToTaxiNode}, npc, 0);
         }
 
-        if (!movement.taxiNodes.empty() && !bot->ActivateTaxiPathTo(movement.taxiNodes, npc, 0))
+        if (!movement.taxiNodes.empty())
         {
-            movement.taxiNodes.clear();
-            movement.Set(nullptr);
-            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                "taxi_cant_fly_with_you", "I can't fly with you", {}));
-            return false;
+            // Same as above: destination from the master's packet, source from this flight master.
+            std::vector<uint32> path = { curloc, movement.taxiNodes.back() };
+            if (!bot->ActivateTaxiPathTo(path, npc, 0))
+            {
+                movement.taxiNodes.clear();
+                movement.Set(nullptr);
+                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                    "taxi_cant_fly_with_you", "I can't fly with you", {}));
+                return false;
+            }
         }
 
         return true;
