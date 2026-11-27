@@ -7,31 +7,5 @@
 #include "TravelStrategy.h"
 #include "Playerbots.h"
 
-TravelStrategy::TravelStrategy(PlayerbotAI* botAI) : Strategy(botAI) {}
 
-std::vector<NextAction> TravelStrategy::getDefaultActions()
-{
-    return {
-        NextAction("travel", 1.0f)
-    };
-}
 
-void TravelStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
-{
-    triggers.push_back(
-        new TriggerNode(
-            "no travel target",
-            {
-                NextAction("choose travel target", 6.f)
-            }
-        )
-    );
-    triggers.push_back(
-        new TriggerNode(
-            "far from travel target",
-            {
-                NextAction("move to travel target", 1)
-            }
-        )
-    );
-}

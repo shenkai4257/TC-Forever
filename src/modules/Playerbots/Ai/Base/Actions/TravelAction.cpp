@@ -10,55 +10,7 @@
 #include "GridNotifiersImpl.h"
 #include "Playerbots.h"
 
-bool TravelAction::Execute(Event /*event*/)
-{
-    TravelTarget* target = AI_VALUE(TravelTarget*, "travel target");
 
-    if (bot->isMoving())
-        return false;
-
-    target->setStatus(TRAVEL_STATUS_WORK);
-
-    Unit* newTarget = nullptr;
-    std::list<Unit*> targets;
-    Trinity::AnyUnitInObjectRangeCheck u_check(bot, sPlayerbotAIConfig.SightDistance * 2);
-    Trinity::UnitListSearcher<Trinity::AnyUnitInObjectRangeCheck> searcher(bot, targets, u_check);
-    Cell::VisitAllObjects(bot, searcher, sPlayerbotAIConfig.SightDistance);
-
-    for (Unit* unit : targets)
-    {
-        newTarget = unit;
-        if (!newTarget || !newTarget->IsInWorld() || newTarget->IsDuringRemoveFromWorld())
-            continue;
-
-        if (newTarget->GetMapId() != bot->GetMapId())
-            continue;
-
-        if (!newTarget->IsAlive())
-            continue;
-
-        if (newTarget->GetEntry() == uint32(target->getDestination()->getEntry()))
-            continue;
-
-        if (newTarget->IsInCombat())
-            continue;
-
-        if (bot->IsHostileTo(newTarget))
-            SET_AI_VALUE(ObjectGuid, "pull target", newTarget->GetGUID());
-        else
-            SET_AI_VALUE(GuidPosition, "rpg target", GuidPosition(newTarget));
-
-        break;
-    }
-
-    return true;
-}
-
-bool TravelAction::isUseful()
-{
-    return false && AI_VALUE(TravelTarget*, "travel target")->isActive() &&
-           (!AI_VALUE(GuidPosition, "rpg target") || !AI_VALUE(ObjectGuid, "pull target"));
-}
 
 bool MoveToDarkPortalAction::Execute(Event /*event*/)
 {

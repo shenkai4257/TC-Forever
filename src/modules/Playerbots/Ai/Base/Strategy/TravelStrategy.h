@@ -11,16 +11,6 @@
 
 class PlayerbotAI;
 
-class TravelStrategy : public Strategy
-{
-public:
-    TravelStrategy(PlayerbotAI* botAI);
-
-    std::string const getName() override { return "travel"; }
-
-    std::vector<NextAction> getDefaultActions() override;
-    void InitTriggers(std::vector<TriggerNode*>& triggers) override;
-};
 
 class ExploreStrategy : public Strategy
 {
