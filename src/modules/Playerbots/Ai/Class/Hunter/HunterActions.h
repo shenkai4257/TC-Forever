@@ -222,6 +222,7 @@ public:
         return ActionThreatType::None;
     }
     bool isUseful() override;
+    bool isPossible() override;
     bool Execute(Event event) override;
 };
 

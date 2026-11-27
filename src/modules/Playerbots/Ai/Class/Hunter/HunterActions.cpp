@@ -59,15 +59,27 @@ bool FeedPetAction::Execute(Event /*event*/)
     return true;
 }
 
-bool CastAutoShotAction::Execute(Event event)
+bool CastAutoShotAction::Execute(Event /*event*/)
 {
     Unit* target = GetTarget();
-    bool const ok = CastSpellAction::Execute(event);
-    TC_LOG_INFO("playerbots", "[auto shot] {} cast {} (target {}, current autorepeat {}, current spell {})",
-        bot->GetName(), ok ? "ok" : "FAILED", target ? target->GetName() : "none",
+    if (!target)
+        return false;
+
+    // A bot has no Auto Shot button and 1.60's spellbook carries no row for spell 75 (a real
+    // hunter's character_spell has none either - the client files it as its own action). The
+    // generic CastSpellAction path resolves the id through the spellbook and lets CanCastSpell
+    // refuse a spell the bot does not "know", so it never fires. Player::CastSpell starts the
+    // auto-repeat directly: Spell::prepare stores the spell in CURRENT_AUTOREPEAT_SPELL and
+    // Unit::UpdateAutoRepeatSpell then re-fires it server-side (1.60 wind-up/movement rules and
+    // all). A non-OK result is not a failure to start: prepare queues the repeat for a retry.
+    auto const result = bot->CastSpell(target, 75, false);
+
+    TC_LOG_INFO("playerbots", "[auto shot] {} cast result {} (target {}, current autorepeat {}, current spell {})",
+        bot->GetName(), uint32(result), target->GetName(),
         bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) ? bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo->Id : 0,
         bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id : 0);
-    return ok;
+
+    return true;
 }
 
 bool CastAutoShotAction::isUseful()
@@ -75,14 +87,31 @@ bool CastAutoShotAction::isUseful()
     if (botAI->IsInVehicle() && !botAI->IsInVehicle(false, false, true))
         return false;
 
-    if (AI_VALUE(Unit*, "current target") && bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) &&
-        bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_targets.GetUnitTargetGUID() ==
-            AI_VALUE(Unit*, "current target")->GetGUID())
-    {
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target)
         return false;
-    }
 
-    return AI_VALUE(uint32, "active spell") != AI_VALUE2(uint32, "spell id", getName());
+    // Already repeating on this target: Unit::UpdateAutoRepeatSpell fires the next shot. Casting
+    // again would restart the repeat instead of letting it run (the toggle a player clicks off).
+    if (Spell* repeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+        if (repeat->m_targets.GetUnitTargetGUID() == target->GetGUID())
+            return false;
+
+    return true;
+}
+
+bool CastAutoShotAction::isPossible()
+{
+    if (botAI->IsInVehicle() && !botAI->IsInVehicle(false, false, true))
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return false;
+
+    // Spell::CheckCast owns ammo, range, aspect and dead-target refusals; the one thing it cannot
+    // see is the bot's lack of a spellbook row, so gate only on the ranged weapon here.
+    return bot->GetWeaponForAttack(RANGED_ATTACK, true) != nullptr;
 }
 
 bool CastDisengageAction::Execute(Event event)

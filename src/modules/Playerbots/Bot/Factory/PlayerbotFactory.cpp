@@ -3035,6 +3035,13 @@ void PlayerbotFactory::InitSkills()
                         bot->SetSkill(SKILL_DUAL_WIELD, 0, dualWieldLevel, dualWieldLevel);
             bot->SetSkill(SKILL_MAIL, 0, skillLevel, skillLevel);
             bot->SetCanDualWield(dualWieldLevel);
+            // Classic 1.60: Auto Shot (75) is the hunter's ranged white attack. No character_spell row
+            // carries it (a real hunter's spellbook has none either - the client fires it as its own
+            // action), but the bot resolves every action through the spellbook ("spell id" value reads
+            // the PlayerSpellMap) and CanCastSpell refuses a spell the bot does not know, so without
+            // this row CastAutoShotAction never leaves isPossible() and the hunter fires no white shots
+            // between abilities.
+            bot->LearnSpell(75, false);
             break;
         case CLASS_ROGUE:
             SetRandomSkill(SKILL_SWORDS);
