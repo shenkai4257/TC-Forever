@@ -595,6 +595,10 @@ void RandomPlayerbotFactory::CreateRandomBots()
         CharacterDatabase.PExecute("DELETE FROM character_spell WHERE guid NOT IN (SELECT guid FROM characters)");
         CharacterDatabase.PExecute("DELETE FROM character_spell_cooldown WHERE guid NOT IN (SELECT guid FROM characters)");
         CharacterDatabase.PExecute("DELETE FROM character_talent WHERE guid NOT IN (SELECT guid FROM characters)");
+        // 12.x trait configs are loaded by guid at login; leaving them behind makes a recreated bot
+        // inherit the previous owner of its guid (talent config fails the level check and is reset).
+        CharacterDatabase.PExecute("DELETE FROM character_trait_config WHERE guid NOT IN (SELECT guid FROM characters)");
+        CharacterDatabase.PExecute("DELETE FROM character_trait_entry WHERE guid NOT IN (SELECT guid FROM characters)");
         CharacterDatabase.PExecute("DELETE FROM corpse WHERE guid NOT IN (SELECT guid FROM characters)");
 
         // Clean up group data
