@@ -27,6 +27,7 @@
 #include "PlayerbotWorldThreadProcessor.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptMgr.h"
+#include "TravelMgr.h"
 #include "World.h"
 #include "cmath"
 
@@ -36,6 +37,7 @@ namespace
     // when it is false so a missing module database disables the module instead of
     // letting later ticks dereference uninitialized managers.
     bool playerbotsWorldInitialized = false;
+    bool destinationCachesBuilt = false;
 }
 
 class PlayerbotsPlayerScript : public PlayerScript
@@ -317,6 +319,14 @@ public:
     {
         if (!playerbotsWorldInitialized)
             return;
+
+        // MapManager is up by the time the world ticks, so the destination cache skipped at
+        // startup (see TravelMgr::Init) is built here, once, before any bot needs it.
+        if (!destinationCachesBuilt)
+        {
+            destinationCachesBuilt = true;
+            sTravelMgr.BuildDestinationCaches();
+        }
 
         PlayerbotHolder::UpdatePendingLogins();  // Headless sessions whose login holder is in flight
 

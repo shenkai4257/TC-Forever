@@ -873,6 +873,7 @@ public:
 
     // Navigation
     void Init();
+    void BuildDestinationCaches();
 
     FlightMasterInfo const* GetNearestFlightMasterInfo(Player* bot) const;
     std::vector<std::vector<uint32>> GetOptimalFlightDestinations(Player* bot);

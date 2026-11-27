@@ -4357,17 +4357,30 @@ void TravelMgr::printObj(WorldObject* obj, std::string const type)
 void TravelMgr::Init()
 {
     if (sPlayerbotAIConfig.Enabled)
-    {
         PrepareZone2LevelBracket();
-        PrepareDestinationCache();
 
-        if (sPlayerbotAIConfig.ProbTeleToQuestGivers > 0.0f)
-            PrepareQuestGiverTeleportIndex();
-        else
-            questGiverTeleportIndex.clear();
-    }
     sTravelNodeMap.InitTaxiGraph();
-    TC_LOG_INFO("playerbots", "Playerbots Taxi graph and destination cache built.");
+
+    // At startup this runs from ScriptMgr::Initialize, which precedes MapManager::Initialize
+    // (World.cpp), so no base map exists yet and the cache would resolve no area at all.
+    // Defer to the first world tick in that case; a config reload happens with maps ready.
+    if (sPlayerbotAIConfig.Enabled && sMapMgr->FindMap(0, 0))
+        BuildDestinationCaches();
+}
+
+void TravelMgr::BuildDestinationCaches()
+{
+    if (!sPlayerbotAIConfig.Enabled)
+        return;
+
+    PrepareDestinationCache();
+
+    if (sPlayerbotAIConfig.ProbTeleToQuestGivers > 0.0f)
+        PrepareQuestGiverTeleportIndex();
+    else
+        questGiverTeleportIndex.clear();
+
+    TC_LOG_INFO("playerbots", "Playerbots destination cache built.");
 }
 
 TravelMgr::FlightMasterInfo const* TravelMgr::GetNearestFlightMasterInfo(Player* bot) const
@@ -4633,8 +4646,6 @@ void TravelMgr::PrepareZone2LevelBracket()
     zone2LevelBracket[AREA_TIRISFAL_GLADES]   = {5, 12};
     zone2LevelBracket[AREA_TELDRASSIL]        = {5, 12};
     zone2LevelBracket[AREA_MULGORE]           = {5, 12};
-    zone2LevelBracket[AREA_EVERSONG_WOODS]    = {5, 12};
-    zone2LevelBracket[AREA_AZUREMYST_ISLE]    = {5, 12};
 
     // Classic WoW - low level zones
     zone2LevelBracket[AREA_THE_BARRENS]       = {10, 25};
@@ -4642,8 +4653,6 @@ void TravelMgr::PrepareZone2LevelBracket()
     zone2LevelBracket[AREA_WESTFALL]          = {10, 21};
     zone2LevelBracket[AREA_SILVERPINE_FOREST] = {10, 23};
     zone2LevelBracket[AREA_DARKSHORE]         = {10, 21};
-    zone2LevelBracket[AREA_GHOSTLANDS]        = {10, 22};
-    zone2LevelBracket[AREA_BLOODMYST_ISLE]    = {10, 21};
 
     // Classic WoW - mid-level zones
     zone2LevelBracket[AREA_DUSKWOOD]             = {19, 33};
@@ -4677,28 +4686,6 @@ void TravelMgr::PrepareZone2LevelBracket()
     zone2LevelBracket[AREA_WINTERSPRING]         = {54, 61};
     zone2LevelBracket[AREA_SILITHUS]             = {54, 63};
 
-    // The Burning Crusade zones
-    zone2LevelBracket[AREA_HELLFIRE_PENINSULA]    = {58, 66};
-    zone2LevelBracket[AREA_NAGRAND]               = {64, 70};
-    zone2LevelBracket[AREA_TEROKKAR_FOREST]       = {62, 73};
-    zone2LevelBracket[AREA_SHADOWMOON_VALLEY]     = {66, 73};
-    zone2LevelBracket[AREA_ZANGARMARSH]           = {60, 67};
-    zone2LevelBracket[AREA_BLADES_EDGE_MOUNTAINS] = {64, 73};
-    zone2LevelBracket[AREA_NETHERSTORM]           = {67, 73};
-    zone2LevelBracket[AREA_ISLE_OF_QUEL_DANAS]    = {68, 73};
-
-    // Wrath of the Lich King zones
-    zone2LevelBracket[AREA_DRAGONBLIGHT]        = {71, 77};
-    zone2LevelBracket[AREA_ZUL_DRAK]            = {74, 80};
-    zone2LevelBracket[AREA_THE_STORM_PEAKS]     = {77, 80};
-    zone2LevelBracket[210]                      = {77, 80}; // Icecrown Glacier (no AREA_ define)
-    zone2LevelBracket[AREA_GRIZZLY_HILLS]       = {72, 78};
-    zone2LevelBracket[AREA_HOWLING_FJORD]       = {68, 74};
-    zone2LevelBracket[AREA_CRYSTALSONG_FOREST]  = {77, 80};
-    zone2LevelBracket[AREA_BOREAN_TUNDRA]       = {68, 75};
-    zone2LevelBracket[AREA_SHOLAZAR_BASIN]      = {75, 80};
-    zone2LevelBracket[AREA_WINTERGRASP]         = {79, 80};
-
     // Override with values from config
     for (auto const& [zoneId, bracketPair] : sPlayerbotAIConfig.ZoneBrackets)
         zone2LevelBracket[zoneId] = {bracketPair.first, bracketPair.second};
@@ -4706,6 +4693,13 @@ void TravelMgr::PrepareZone2LevelBracket()
 
 void TravelMgr::PrepareDestinationCache()
 {
+    // Base maps are created lazily on first use, so before any player or bot enters a continent
+    // FindMap() returns null for it and every spawn of that continent is skipped below. AC gets
+    // these maps for free because its TransportMgr creates them when spawning continent transports;
+    // this core does not, so create the configured continents explicitly.
+    for (uint32 mapId : sPlayerbotAIConfig.RandomBotMaps)
+        sMapMgr->PrewarmContinentMap(mapId);
+
     uint32 maxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
     uint32 flightMastersCount = 0;
     uint32 innkeepersCount = 0;
