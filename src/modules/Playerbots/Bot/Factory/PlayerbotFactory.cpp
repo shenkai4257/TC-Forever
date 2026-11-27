@@ -1266,6 +1266,17 @@ void PlayerbotFactory::InitPet()
 {
     Pet* pet = bot->GetPet();
 
+    // A hunter that logged in with a stabled current pet has no live Pet object, and the
+    // spellbook (pet_spell/pet_autospell) is only reachable through one - returning here meant
+    // the pet never got Growl or its family damage abilities, so it did not taunt in play
+    // (Zeno 2026-11-27). Summon it and train it below like any other pet.
+    if (!pet && bot->GetClass() == CLASS_HUNTER && bot->GetLevel() >= 10 && bot->GetPetStable() &&
+        bot->GetPetStable()->GetCurrentPet())
+    {
+        pet = bot->SummonPet(0, PET_SAVE_AS_CURRENT, bot->GetPositionX(), bot->GetPositionY(),
+                             bot->GetPositionZ(), bot->GetOrientation(), 0);
+    }
+
     if (!pet && bot->GetPetStable() && bot->GetPetStable()->GetCurrentPet())
         return;
 
@@ -1483,6 +1494,11 @@ void PlayerbotFactory::InitPet()
         }
         pet->ToggleAutocast(spellInfo, true);
     }
+
+    // pet_spell/pet_autospell are only written by SavePetToDB; without this the taught Growl
+    // and damage abilities lived in memory until the next pet save and were gone on relog.
+    pet->SavePetToDB(PET_SAVE_AS_CURRENT);
+    bot->PetSpellInitialize();
 }
 
 void PlayerbotFactory::ClearSkills()
