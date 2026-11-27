@@ -5,6 +5,7 @@
  */
 
 #include "AttackAction.h"
+#include "CharmInfo.h"
 #include "CreatureAI.h"
 #include "Event.h"
 #include "InvalidTargetValue.h"
@@ -53,7 +54,7 @@ bool AttackMyTargetAction::Execute(Event /*event*/)
     return result;
 }
 
-bool AttackAction::Attack(Unit* target, bool /*with_pet*/ /*true*/)
+bool AttackAction::Attack(Unit* target, bool with_pet /*true*/)
 {
     if (!target)
     {
@@ -199,27 +200,32 @@ bool AttackAction::Attack(Unit* target, bool /*with_pet*/ /*true*/)
 
     if (!WaitForAttackStrategy::ShouldWait(botAI))
         bot->Attack(target, shouldMelee);
+
+    // The pet follows the owner into the attack. Pets only attack what their owner is
+    // fighting when told to (defensive pets react to attackers of the owner, not to the
+    // owner's current target), and the port came with this block commented out - hunters'
+    // pets stood by while the bot shot.
     /* prevent pet dead immediately in group */
-    // if (bot->GetMap()->IsDungeon() && bot->GetGroup() && !target->IsInCombat())
-    // {
-    //     with_pet = false;
-    // }
-    // if (Pet* pet = bot->GetPet())
-    // {
-    //     if (with_pet)
-    //     {
-    //         pet->SetReactState(REACT_DEFENSIVE);
-    //         pet->SetTarget(target->GetGUID());
-    //         pet->GetCharmInfo()->SetIsCommandAttack(true);
-    //         pet->AI()->AttackStart(target);
-    //     }
-    //     else
-    //     {
-    //         pet->SetReactState(REACT_PASSIVE);
-    //         pet->GetCharmInfo()->SetIsCommandFollow(true);
-    //         pet->GetCharmInfo()->IsReturning();
-    //     }
-    // }
+    bool withPet = with_pet;
+    if (bot->GetMap()->IsDungeon() && bot->GetGroup() && !target->IsInCombat())
+        withPet = false;
+
+    if (Pet* pet = bot->GetPet())
+    {
+        if (withPet)
+        {
+            pet->SetReactState(REACT_DEFENSIVE);
+            pet->SetTarget(target->GetGUID());
+            pet->GetCharmInfo()->SetIsCommandAttack(true);
+            pet->AI()->AttackStart(target);
+        }
+        else
+        {
+            pet->SetReactState(REACT_PASSIVE);
+            pet->GetCharmInfo()->SetIsCommandFollow(true);
+            pet->GetCharmInfo()->IsReturning();
+        }
+    }
     return true;
 }
 
