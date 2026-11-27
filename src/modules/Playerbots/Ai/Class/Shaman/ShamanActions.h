@@ -397,8 +397,12 @@ public:
 class CastCleansingTotemAction : public CastTotemAction
 {
 public:
+    // 1.60 has no merged "cleansing totem" spell (that is a later expansion): the water-slot
+    // cleansing totem is "disease cleansing totem" (8170). The action key keeps the module's
+    // established "cleansing totem" name so the totem strategies' creators/NextAction stay unchanged.
     CastCleansingTotemAction(PlayerbotAI* botAI) :
-        CastTotemAction(botAI, "cleansing totem", "") {}
+        CastTotemAction(botAI, "disease cleansing totem", "") {}
+    std::string const getName() override { return "cleansing totem"; }
     virtual bool isUseful();
 };
 
@@ -421,8 +425,12 @@ public:
 class CastWrathOfAirTotemAction : public CastTotemAction
 {
 public:
+    // 1.60 has no "wrath of air totem" (a later expansion spell): the air-slot totem is
+    // "grace of air totem" (8835). Spell and buff names must match that spell; the action key
+    // keeps the module's established "wrath of air totem" name for the totem strategies.
     CastWrathOfAirTotemAction(PlayerbotAI* botAI) :
-        CastTotemAction(botAI, "wrath of air totem", "wrath of air totem") {}
+        CastTotemAction(botAI, "grace of air totem", "grace of air totem") {}
+    std::string const getName() override { return "wrath of air totem"; }
 };
 
 class CastWindfuryTotemAction : public CastTotemAction
