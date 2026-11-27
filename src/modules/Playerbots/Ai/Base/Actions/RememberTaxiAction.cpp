@@ -33,9 +33,6 @@ bool RememberTaxiAction::Execute(Event event)
             if (destination)
                 movement.taxiNodes.push_back(destination);
 
-            TC_LOG_INFO("playerbots", "[taxi] remember: opcode 0x{:X}, packet size {}, rpos {}, vendor {}, destination {}",
-                uint32(p.GetOpcode()), p.size(), p.rpos(), movement.taxiMaster.ToString(), destination);
-
             return true;
         }
     }
