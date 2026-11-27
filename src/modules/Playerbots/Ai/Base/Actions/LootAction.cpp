@@ -139,7 +139,11 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         return false;
 
     Creature* creature = botAI->GetCreature(lootObject.guid);
-    if (creature && !bot->IsWithinDistInMap(creature, INTERACTION_DISTANCE))
+    // The server's interaction range is 5 yards, so the old check let the bot open a corpse from
+    // several steps away - in play that reads as looting from a distance. A player clicks the
+    // corpse while standing next to it; walk up first (MoveToLootAction closes to ContactDistance).
+    constexpr float lootReach = 2.0f;
+    if (creature && !bot->IsWithinDistInMap(creature, lootReach))
         return false;
 
     if (bot->isMoving())
