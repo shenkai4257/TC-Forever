@@ -3131,18 +3131,20 @@ void PlayerbotFactory::InitClassSpells()
 
 void PlayerbotFactory::InitRacials()
 {
-    // 12.x hands racials out through the skill lines and never gets there for bots (no bot in the DB owns one),
-    // so they are learned here by race. Classic 1.60 ids: the vanilla values of the V2 bot racial list
-    // (PlayerbotV2/Bot/States/State_InCombat.cpp) plus the racials on the official first-login action bars
-    // (sql/custom/world/2026_10_06_00_world_classic_start_sniff.sql, 2026_10_02_01_world_skyborne_racials.sql).
+    // The client's skill lines hand out most racials as dependent spells (they are re-derived at every login
+    // and are deliberately never written to character_spell - the same for real players). This list covers the
+    // racials of the official first-login action bars (sql/custom/world/2026_10_06_00_world_classic_start_sniff.sql,
+    // 2026_10_02_01_world_skyborne_racials.sql); those the skill lines already provide are no-ops here because
+    // AddSpell leaves an already known spell untouched. Measured on the 71037 client (2026-11-27): every passive
+    // of the official 2026-10-26 racial notes is derived by the skill lines except the orc Command (20574).
     std::vector<uint32> spells;
     switch (bot->GetRace())
     {
         case RACE_HUMAN:
-            spells = { 1259718, 20600 };               // Perception
+            spells = { 1259718, 20600 };               // Will to Survive, Perception
             break;
         case RACE_ORC:
-            spells = { 20572 };                        // Blood Fury
+            spells = { 20572, 20574 };                 // Blood Fury, Command (pet damage; not derived by the skill lines)
             break;
         case RACE_DWARF:
             spells = { 20594, 2481 };                  // Stoneform, Find Treasure
@@ -3154,7 +3156,7 @@ void PlayerbotFactory::InitRacials()
             spells = { 7744, 20577 };                  // Will of the Forsaken, Cannibalize
             break;
         case RACE_TAUREN:
-            spells = { 20549, 20552 };                 // War Stomp, Plainrunning
+            spells = { 20549, 20552 };                 // War Stomp, Cultivation (20552; Plainsrunning is 1259918 and comes from the skill lines)
             break;
         case RACE_GNOME:
             spells = { 20589 };                        // Escape Artist
