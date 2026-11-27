@@ -498,7 +498,10 @@ TalentsApplyResult ApplyClassicTalents(Player* bot, bool force /*= false*/)
                 if (TraitMgr::LearnResult const result = validate(); result != TraitMgr::LearnResult::Ok)
                 {
                     --cfg.Entries[entryIndex].Rank;
-                    refusedBy[pick.name] = int32(AsUnderlyingType(result));
+                    // Fillers are only bought with points left over; running out of points for one is
+                    // the normal case and must not read as a refused build talent in the log.
+                    if (!pick.filler)
+                        refusedBy[pick.name] = int32(AsUnderlyingType(result));
                     break;
                 }
                 ++cfgVersion;

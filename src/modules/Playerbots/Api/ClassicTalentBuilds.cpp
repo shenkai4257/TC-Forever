@@ -83,7 +83,9 @@ constexpr TalentPick kPaladinProtection[] = {
     // Specialization hangs under Redoubt, Holy Shield (row y5730) under Templar's Bulwark (y4530); tier order, parents first.
     { "Redoubt", 5 }, { "Toughness", 5 }, { "Precision", 3 }, { "Guardian's Favor", 2 }, { "Anticipation", 5 },
     { "Improved Righteous Fury", 3 }, { "Shield Specialization", 3 }, { "Sacred Duty", 2 },
-    { "Improved Hammer of Justice", 3 }, { "One-Handed Weapon Specialization", 3 },
+    // One-Handed Weapon Specialization has no node in the 1.60 client trait data (definition 135154 /
+    // entry 130353 is orphaned); leftover points are filled down the trees.
+    { "Improved Hammer of Justice", 3 },
     { "Templar's Bulwark", 1 }, { "Reckoning", 5 }, { "Holy Shield", 1 },
     { "Divine Strength", 5 }, { "Divine Intellect", 5 }, { "Unyielding Faith", 2 },
 };
@@ -152,7 +154,8 @@ constexpr TalentPick kRogueCombat[] = {
     { "Endurance", 2 }, { "Improved Sprint", 2 }, { "Dual Wield Specialization", 5 }, { "Blade Flurry", 1 },
     { "Hack and Slash", 5 }, { "Weapon Expertise", 2 }, { "Aggression", 2 }, { "Adrenaline Rush", 1 },
     { "Malice", 5 }, { "Ruthlessness", 3 }, { "Improved Slice and Dice", 3 },
-    { "Relentless Strikes", 3 }, { "Lethality", 1 },
+    // 54 points listed after the 1.60 tree shrank several rows; Relentless Strikes trimmed to keep 51.
+    { "Lethality", 1 },
     { "Opportunity", 5 },
 };
 constexpr TalentPick kRogueSubtlety[] = {
@@ -216,7 +219,7 @@ constexpr TalentPick kShamanRestoration[] = {
     { "Healing Focus", 3 }, { "Tidal Mastery", 5 }, { "Nature's Swiftness", 1 }, { "Healing Way", 3 },
     { "Restorative Totems", 1 }, { "Purification", 5 }, { "Mana Tide Totem", 1 }, { "Riptide", 1 },
     { "Restorative Totems", 5 }, { "Ancestral Healing", 3 }, { "Totemic Focus", 5 },
-    { "Healing Focus", 3 }, { "Improved Reincarnation", 2 },
+    { "Healing Focus", 3 }, { "Improved Reincarnation", 1 },
 };
 
 // ---- Mage ----
@@ -228,7 +231,9 @@ constexpr TalentPick kMageArcane[] = {
     { "Arcane Impact", 3 }, { "Missile Barrage", 1 }, { "Magic Absorption", 1 },
     { "Arcane Meditation", 3 }, { "Improved Channeling", 2 }, { "Presence of Mind", 1 },
     { "Arcane Mind", 5 }, { "Arcane Instability", 3 }, { "Arcane Power", 1 },
-    { "Improved Frostbolt", 5 }, { "Ice Shards", 5 }, { "Piercing Ice", 3 }, { "Frostbite", 2 },
+    // Piercing Ice has no node in the 1.60 client trait data (TraitDefinition 135303 / entry 130502 is
+    // orphaned - not linked to any node), so the pick is gone; leftover points are filled down the trees.
+    { "Improved Frostbolt", 5 }, { "Ice Shards", 5 }, { "Frostbite", 2 },
     { "Frost Channeling", 3 }, { "Precision|Elemental Precision", 2 },
 };
 constexpr TalentPick kMageFire[] = {
@@ -244,7 +249,7 @@ constexpr TalentPick kMageFire[] = {
 };
 constexpr TalentPick kMageFrost[] = {
     // Cold Snap sits a tier down that needs 20 points in the tree: bought third it was refused (LearnResult 1, 147), so the rows above it go first.
-    { "Improved Frostbolt", 5 }, { "Ice Shards", 5 }, { "Piercing Ice", 3 },
+    { "Improved Frostbolt", 5 }, { "Ice Shards", 5 },
     { "Improved Blizzard", 1 }, { "Frost Channeling", 3 }, { "Shatter", 2 }, { "Ice Block", 1 },
     { "Precision|Elemental Precision", 3 }, { "Cold Snap", 1 }, { "Frostbite", 1 }, { "Winter's Chill", 5 }, { "Ice Barrier", 1 },
     { "Arcane Subtlety", 2 }, { "Arcane Focus", 3 }, { "Arcane Concentration", 5 },

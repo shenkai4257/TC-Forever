@@ -2174,12 +2174,11 @@ void RandomItemMgr::BuildCacheAmmo()
         if (proto->GetBaseRequiredLevel() == 0)
             continue;
 
-        // skip items with no damage value (12.x derives damage from the item level tables)
-        float minDamage = 0.0f;
-        float maxDamage = 0.0f;
-        proto->GetDamage(proto->GetBaseItemLevel(), minDamage, maxDamage);
-        if (minDamage == 0.0f)
-            continue;
+        // 12.x derives projectile damage from the weapon tables at fire time: ammo templates
+        // carry neither delay nor damage, so ItemTemplate::GetDamage() returns 0 for every one
+        // of them. Filtering on it emptied the whole cache ("Cached total 0 ammo entries") and
+        // left every hunter without arrows. The item level check in IsValidItem is the real
+        // guard here; ordering below already prefers the biggest stack and highest item level.
 
         ammoItems.push_back({itr.first, proto->GetSubClass(), proto->GetBaseItemLevel(), proto->GetBaseRequiredLevel(),
                             proto->GetMaxStackSize()});

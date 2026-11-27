@@ -2400,6 +2400,11 @@ void PlayerbotFactory::InitBags(bool destroyOld)
     // 3.3.5 hardcoded item 51809 (a WotLK bag) the 1.60 store has no entry for.
     uint32 const BAG_ITEM = 14156;
     uint32 const REAGENT_BAG_ITEM = 254139;
+    // Hunters carry a quiver in one bag slot: it is the projectile container the client shows
+    // for the ranged slot and it will hold its own stats later (gear topic). Only these two
+    // exist in the 1.60 client store (2002/2003 are deprecated entries).
+    uint32 const QUIVER_ITEM_LOW = 286734;   // Ban'ethil Quiver, 10 slots, no level requirement
+    uint32 const QUIVER_ITEM_HIGH = 2662;    // Ribbly's Quiver, 16 slots, level 50
 
     auto const equipBags = [&](uint8 slotBegin, uint8 slotEnd, uint32 itemId)
     {
@@ -2428,7 +2433,16 @@ void PlayerbotFactory::InitBags(bool destroyOld)
         }
     };
 
-    equipBags(INVENTORY_SLOT_BAG_START, INVENTORY_SLOT_BAG_END, BAG_ITEM);
+    if (bot->GetClass() == CLASS_HUNTER && INVENTORY_SLOT_BAG_END > INVENTORY_SLOT_BAG_START)
+    {
+        // The last bag slot holds the quiver, the rest stay as bottomless bags.
+        equipBags(INVENTORY_SLOT_BAG_START, INVENTORY_SLOT_BAG_END - 1, BAG_ITEM);
+        equipBags(INVENTORY_SLOT_BAG_END - 1, INVENTORY_SLOT_BAG_END,
+                  bot->GetLevel() >= 50 ? QUIVER_ITEM_HIGH : QUIVER_ITEM_LOW);
+    }
+    else
+        equipBags(INVENTORY_SLOT_BAG_START, INVENTORY_SLOT_BAG_END, BAG_ITEM);
+
     equipBags(REAGENT_BAG_SLOT_START, REAGENT_BAG_SLOT_END, REAGENT_BAG_ITEM);
 }
 

@@ -621,6 +621,10 @@ constexpr TalentEnglishName kTalentEnglishNames[] = {
     { 1310315, "Improved Whirlwind", nullptr },
     { 1310949, "Malevolence", nullptr },
     { 1323963, "Furious Precision", nullptr },
+    // Third pass (2026-11-27): traits whose definitions hang on a real tree node but had no
+    // English name, so the builds naming them were reported as "build talents not found".
+    { 11222, "Arcane Focus", nullptr },      // definition 133103 / node entry 128296
+    { 1290261, "Weaponmaster", nullptr },    // definition 135475 / node entry 130674
 };
 
 // old = the 1.12 spelling only (where it differs), else the 1.60 spelling
