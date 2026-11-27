@@ -539,7 +539,6 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
                 nonCombatEngine->addStrategy("new rpg", false);
             else if (sPlayerbotAIConfig.AutoDoQuests)
             {
-                // nonCombatEngine->addStrategy("travel");
                 nonCombatEngine->addStrategy("rpg", false);
             }
             else
@@ -566,7 +565,6 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
 
                         // if (sPlayerbotAIConfig.AutoDoQuests)
                         // {
-                        //     // nonCombatEngine->addStrategy("travel");
                         //     nonCombatEngine->addStrategy("rpg");
                         // }
                         // else

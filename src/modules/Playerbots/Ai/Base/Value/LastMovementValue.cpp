@@ -22,14 +22,12 @@ LastMovement::LastMovement(LastMovement& other)
 {
     lastMoveShort = other.lastMoveShort;
     nextTeleport = other.nextTeleport;
-    lastPath = other.lastPath;
     priority = other.priority;
 }
 
 void LastMovement::clear()
 {
     lastMoveShort = WorldPosition();
-    lastPath.clear();
     lastMoveToMapId = 0;
     lastMoveToX = 0;
     lastMoveToY = 0;
@@ -48,7 +46,6 @@ void LastMovement::Set(Unit* follow)
 {
     Set(0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
     setShort(WorldPosition());
-    setPath(TravelPath());
     lastFollow = follow;
 }
 
@@ -72,4 +69,3 @@ void LastMovement::setShort(WorldPosition point)
     lastFollow = nullptr;
 }
 
-void LastMovement::setPath(TravelPath path) { lastPath = path; }

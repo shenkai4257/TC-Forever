@@ -167,11 +167,8 @@ bool FindTargetStrategy::IsHighPriority(Unit* attacker)
 
 WorldPosition LastLongMoveValue::Calculate()
 {
-    LastMovement& lastMove = *context->GetValue<LastMovement&>("last movement");
-    if (lastMove.lastPath.empty())
-        return WorldPosition();
-
-    return lastMove.lastPath.getBack();
+    // The old travel-path store was removed; a long move destination no longer exists.
+    return WorldPosition();
 }
 
 WorldPosition HomeBindValue::Calculate()
