@@ -196,7 +196,7 @@ bool PlayerbotAIConfig::Initialize()
     CommandServerPort = sConfigMgr->GetIntDefault("Playerbots.CommandServerPort", 8888);
     InviteChat = sConfigMgr->GetBoolDefault("Playerbots.InviteChat", false);
 
-    RandomBotMapsAsString = sConfigMgr->GetStringDefault("Playerbots.RandomBotMaps", "0,1,530,571");
+    RandomBotMapsAsString = sConfigMgr->GetStringDefault("Playerbots.RandomBotMaps", "0,1");
     LoadList<std::vector<uint32>>(RandomBotMapsAsString, RandomBotMaps);
     ProbTeleToBankers = sConfigMgr->GetFloatDefault("Playerbots.ProbTeleToBankers", 0.25f);
     ProbTeleToQuestGivers = sConfigMgr->GetFloatDefault("Playerbots.ProbTeleToQuestGivers", 0.0f);

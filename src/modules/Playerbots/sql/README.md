@@ -10,7 +10,7 @@ exist before the module first runs.
 
 | database | tables |
 |---|---|
-| `world` | `ai_playerbot_texts`, `ai_playerbot_texts_chance`, `playerbots_bis_gear`, `playerbots_dungeon_suggestion_abbrevation`, `playerbots_dungeon_suggestion_definition`, `playerbots_dungeon_suggestion_strategy`, `playerbots_enchants`, `playerbots_equip_cache`, `playerbots_item_info_cache`, `playerbots_preferred_mounts`, `playerbots_rarity_cache`, `playerbots_rnditem_cache`, `playerbots_rpg_races`, `playerbots_tele_cache`, `playerbots_travelnode`, `playerbots_travelnode_link`, `playerbots_travelnode_path`, `playerbots_weightscale_data`, `playerbots_weightscales` |
+| `world` | `ai_playerbot_texts`, `ai_playerbot_texts_chance`, `playerbots_bis_gear`, `playerbots_dungeon_suggestion_abbrevation`, `playerbots_dungeon_suggestion_definition`, `playerbots_dungeon_suggestion_strategy`, `playerbots_enchants`, `playerbots_equip_cache`, `playerbots_item_info_cache`, `playerbots_preferred_mounts`, `playerbots_rarity_cache`, `playerbots_rnditem_cache`, `playerbots_rpg_races`, `playerbots_tele_cache`, `playerbots_weightscale_data`, `playerbots_weightscales` |
 | `characters` | `playerbots_account_keys`, `playerbots_account_links`, `playerbots_account_type`, `playerbots_custom_strategy`, `playerbots_db_store`, `playerbots_guild_names`, `playerbots_guild_tasks`, `playerbots_names`, `playerbots_random_bots` |
 
 ## Fresh install
@@ -61,14 +61,9 @@ Otherwise build the tables and data from the files in this directory:
    Note that the base files start with `DROP TABLE IF EXISTS`; do not run them over a
    database whose module data you want to keep.
 
-4. The 67 MB travel-node path dump (`playerbots/base/playerbots_travelnode_path.sql`) is
-   **not** kept in git. Download `playerbots-db-base.7z` from the `db-base-20261124`
-   release asset and import it into `world` once:
-
-   ```bash
-   7z x playerbots-db-base.7z
-   mysql -h127.0.0.1 -P3317 -utrinity -D world < playerbots_travelnode_path.sql
-   ```
+4. The travel-node dumps (`playerbots_travelnode*.sql`, incl. the 67 MB path dump) were
+   removed together with the legacy travel node system (2026-11-28). The tables are dropped
+   and never loaded at runtime.
 
 ## Obsolete files
 

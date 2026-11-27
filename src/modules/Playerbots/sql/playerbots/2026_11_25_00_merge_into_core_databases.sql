@@ -189,45 +189,8 @@ CREATE TABLE IF NOT EXISTS `playerbots_tele_cache` (
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3 ROW_FORMAT=FIXED COMMENT='Playerbots Tele Cache'
 ;
 
-CREATE TABLE IF NOT EXISTS `playerbots_travelnode` (
-  `id` mediumint NOT NULL,
-  `name` varchar(1024) NOT NULL,
-  `map_id` mediumint NOT NULL,
-  `x` float NOT NULL,
-  `y` float NOT NULL,
-  `z` float NOT NULL,
-  `linked` tinyint DEFAULT NULL,
-  PRIMARY KEY (`id`)
-) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3 ROW_FORMAT=FIXED COMMENT='PlayerbotAI Travel Node'
-;
 
-CREATE TABLE IF NOT EXISTS `playerbots_travelnode_link` (
-  `node_id` mediumint NOT NULL,
-  `to_node_id` mediumint NOT NULL,
-  `type` tinyint NOT NULL,
-  `object` mediumint NOT NULL,
-  `distance` float NOT NULL,
-  `swim_distance` float NOT NULL,
-  `extra_cost` float NOT NULL,
-  `calculated` tinyint(1) NOT NULL,
-  `max_creature_0` tinyint NOT NULL,
-  `max_creature_1` tinyint NOT NULL,
-  `max_creature_2` tinyint NOT NULL,
-  PRIMARY KEY (`node_id`,`to_node_id`)
-) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3 ROW_FORMAT=FIXED COMMENT='PlayerbotAI Travel Node link'
-;
 
-CREATE TABLE IF NOT EXISTS `playerbots_travelnode_path` (
-  `node_id` mediumint NOT NULL,
-  `to_node_id` mediumint NOT NULL,
-  `nr` mediumint NOT NULL,
-  `map_id` mediumint NOT NULL,
-  `x` float NOT NULL,
-  `y` float NOT NULL,
-  `z` float NOT NULL,
-  PRIMARY KEY (`node_id`,`to_node_id`,`nr`)
-) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3 ROW_FORMAT=FIXED COMMENT='PlayerbotAI Travel Node path'
-;
 
 CREATE TABLE IF NOT EXISTS `playerbots_weightscale_data` (
   `id` int NOT NULL,
