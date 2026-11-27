@@ -1481,7 +1481,6 @@ static bool IsCraftedBySkill(uint32 itemId, uint32 skillId)
             case ITEM_SUBCLASS_ALCHEMY_RECIPE:         skillType = SKILL_ALCHEMY; break;
             case ITEM_SUBCLASS_FIRST_AID_MANUAL:       skillType = SKILL_FIRST_AID; break;
             case ITEM_SUBCLASS_ENCHANTING_FORMULA:     skillType = SKILL_ENCHANTING; break;
-            case ITEM_SUBCLASS_JEWELCRAFTING_RECIPE:   skillType = SKILL_JEWELCRAFTING; break;
             case ITEM_SUBCLASS_FISHING_MANUAL:         skillType = SKILL_FISHING; break;
             default: break;
         }

@@ -694,11 +694,8 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemTemplate const* proto)
                 return true;
             if (botAI->HasSkill(SKILL_COOKING) && RandomItemMgr::IsUsedBySkill(proto, SKILL_COOKING))
                 return true;
-            if (botAI->HasSkill(SKILL_JEWELCRAFTING) && RandomItemMgr::IsUsedBySkill(proto, SKILL_JEWELCRAFTING))
-                return true;
             if (botAI->HasSkill(SKILL_MINING) && (RandomItemMgr::IsUsedBySkill(proto, SKILL_MINING) ||
                                                   RandomItemMgr::IsUsedBySkill(proto, SKILL_BLACKSMITHING) ||
-                                                  RandomItemMgr::IsUsedBySkill(proto, SKILL_JEWELCRAFTING) ||
                                                   RandomItemMgr::IsUsedBySkill(proto, SKILL_ENGINEERING)))
                 return true;
             if (botAI->HasSkill(SKILL_SKINNING) && (RandomItemMgr::IsUsedBySkill(proto, SKILL_SKINNING) ||

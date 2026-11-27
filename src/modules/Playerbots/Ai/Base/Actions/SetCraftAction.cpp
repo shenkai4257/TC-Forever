@@ -13,15 +13,14 @@
 
 #include <array>
 
-static constexpr std::array<uint32, 10> CRAFTING_SKILLS = {
+// Inscription and jewelcrafting do not exist in the 1.60 client SkillLine store; do not list them.
+static constexpr std::array<uint32, 8> CRAFTING_SKILLS = {
     SKILL_ALCHEMY,
     SKILL_BLACKSMITHING,
     SKILL_COOKING,
     SKILL_ENCHANTING,
     SKILL_ENGINEERING,
     SKILL_FIRST_AID,
-    SKILL_INSCRIPTION,
-    SKILL_JEWELCRAFTING,
     SKILL_LEATHERWORKING,
     SKILL_TAILORING,
 };

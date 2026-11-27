@@ -288,7 +288,7 @@ bool PlayerbotFactory::IsCraftingTradeSkill(uint16 skillId)
 
 uint32 PlayerbotFactory::GetProfessionStarterSpell(uint16 skillId)
 {
-    static constexpr std::array<std::pair<uint16, uint32>, 14> ProfessionStarterSpells = {{
+    static constexpr std::array<std::pair<uint16, uint32>, 13> ProfessionStarterSpells = {{
         {SKILL_ALCHEMY, 2259},
         {SKILL_BLACKSMITHING, 2018},
         {SKILL_COOKING, 2550},
@@ -297,7 +297,6 @@ uint32 PlayerbotFactory::GetProfessionStarterSpell(uint16 skillId)
         {SKILL_FIRST_AID, 3273},
         {SKILL_FISHING, 7620},
         {SKILL_HERBALISM, 2366},
-        {SKILL_INSCRIPTION, 45357},
         {SKILL_LEATHERWORKING, 2108},
         {SKILL_MINING, 2575},
         {SKILL_SKINNING, 8613},
@@ -332,29 +331,28 @@ std::vector<PlayerbotFactory::WeightedProfessionPair> PlayerbotFactory::GetClass
         case CLASS_ROGUE:
             return {{SKILL_SKINNING, SKILL_LEATHERWORKING, 35},
                     {SKILL_HERBALISM, SKILL_ALCHEMY, 25},
-                    {SKILL_MINING, SKILL_ENGINEERING, 25},
-                    {SKILL_HERBALISM, SKILL_INSCRIPTION, 5}};
+                    {SKILL_MINING, SKILL_ENGINEERING, 25}};
         case CLASS_DRUID:
             return {{SKILL_SKINNING, SKILL_LEATHERWORKING, 35},
                     {SKILL_HERBALISM, SKILL_ALCHEMY, 35},
-                    {SKILL_HERBALISM, SKILL_INSCRIPTION, 20}};
+                    {SKILL_HERBALISM, SKILL_MINING, 15}};
         case CLASS_SHAMAN:
             return {{SKILL_HERBALISM, SKILL_ALCHEMY, 35},
                     {SKILL_SKINNING, SKILL_LEATHERWORKING, 25},
-                    {SKILL_HERBALISM, SKILL_INSCRIPTION, 25}};
+                    {SKILL_HERBALISM, SKILL_MINING, 15}};
         case CLASS_PRIEST:
             return {{SKILL_TAILORING, SKILL_ENCHANTING, 45},
-                    {SKILL_HERBALISM, SKILL_INSCRIPTION, 30},
-                    {SKILL_HERBALISM, SKILL_ALCHEMY, 25}};
+                    {SKILL_HERBALISM, SKILL_ALCHEMY, 25},
+                    {SKILL_HERBALISM, SKILL_MINING, 5}};
         case CLASS_MAGE:
             return {{SKILL_TAILORING, SKILL_ENCHANTING, 50},
                     {SKILL_HERBALISM, SKILL_ALCHEMY, 25},
-                    {SKILL_HERBALISM, SKILL_INSCRIPTION, 25}};
+                    {SKILL_HERBALISM, SKILL_MINING, 10}};
         case CLASS_WARLOCK:
         default:
             return {{SKILL_TAILORING, SKILL_ENCHANTING, 50},
                     {SKILL_HERBALISM, SKILL_ALCHEMY, 25},
-                    {SKILL_HERBALISM, SKILL_INSCRIPTION, 25}};
+                    {SKILL_HERBALISM, SKILL_MINING, 10}};
     }
 }
 
@@ -364,11 +362,8 @@ std::vector<PlayerbotFactory::WeightedProfessionPair> PlayerbotFactory::GetRando
             {SKILL_MINING, SKILL_ENGINEERING, 18},
             {SKILL_SKINNING, SKILL_LEATHERWORKING, 18},
             {SKILL_HERBALISM, SKILL_ALCHEMY, 18},
-            {SKILL_HERBALISM, SKILL_INSCRIPTION, 14},
             {SKILL_TAILORING, SKILL_ENCHANTING, 10},
-            {SKILL_HERBALISM, SKILL_MINING, 6},
-            {SKILL_HERBALISM, SKILL_SKINNING, 5},
-            {SKILL_MINING, SKILL_SKINNING, 5}};
+            {SKILL_HERBALISM, SKILL_MINING, 6}};
 }
 
 std::pair<uint16, uint16> PlayerbotFactory::ChooseProfessionPair(
