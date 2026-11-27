@@ -20,6 +20,12 @@ bool TaxiAction::Execute(Event event)
 
     WorldPacket& p = event.getPacket();
     std::string const param = event.getParam();
+
+    // Inputs of the follower taxi path: which event fired, what the packet carried, what
+    // RememberTaxiAction stored and what stimuli the bot has around it. One line per taxi event.
+    TC_LOG_INFO("playerbots", "[taxi] action: event '{}', param '{}', packet opcode 0x{:X} size {}, remembered nodes {}",
+        event.GetSource(), param, p.empty() ? 0 : uint32(p.GetOpcode()), p.size(), movement.taxiNodes.size());
+
     if ((!p.empty() && (p.GetOpcode() == CMSG_ENABLE_TAXI_NODE)) ||
         param == "clear")
     {
@@ -47,6 +53,10 @@ bool TaxiAction::Execute(Event event)
         uint32 curloc = sObjectMgr->GetNearestTaxiNode(npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ(),
                                                        npc->GetMapId(), bot->GetTeamId());
 
+        TC_LOG_INFO("playerbots", "[taxi] flightmaster '{}' dist {:.1f}, current node {}, destination {}",
+            npc->GetName(), bot->GetDistance(npc), curloc,
+            movement.taxiNodes.empty() ? 0 : movement.taxiNodes.back());
+
         std::vector<uint32> nodes;
         for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
         {
@@ -68,13 +78,19 @@ bool TaxiAction::Execute(Event event)
             // Store the NPC's GUID so we can re-acquire the pointer later
             ObjectGuid npcGuid = npc->GetGUID();
 
+            TC_LOG_INFO("playerbots", "[taxi] follower schedule: slot {}, delay {}ms", index, delay);
+
             // schedule the take-off
             botAI->AddTimedEvent(
                 [bot = bot, &movement, npcGuid]() -> void
                 {
                     Creature* npcPtr = ObjectAccessor::GetCreature(*bot, npcGuid);
                     if (!npcPtr || movement.taxiNodes.empty())
+                    {
+                        TC_LOG_INFO("playerbots", "[taxi] timed take-off skipped: npc {} nodes {}",
+                            npcPtr ? "found" : "gone", movement.taxiNodes.size());
                         return;
+                    }
 
                     // The remembered taxi node is the destination only (1.60 client packet); the
                     // path needs the node the bot stands at as its source.
@@ -82,7 +98,9 @@ bool TaxiAction::Execute(Event event)
                         npcPtr->GetPositionX(), npcPtr->GetPositionY(), npcPtr->GetPositionZ(),
                         npcPtr->GetMapId(), bot->GetTeamId());
                     std::vector<uint32> path = { from, movement.taxiNodes.back() };
-                    bot->ActivateTaxiPathTo(path, npcPtr, 0);
+                    bool const ok = bot->ActivateTaxiPathTo(path, npcPtr, 0);
+                    TC_LOG_INFO("playerbots", "[taxi] timed take-off: ActivateTaxiPathTo({}, {}) -> {} (moving {}, in combat {})",
+                        from, movement.taxiNodes.back(), ok, bot->isMoving(), bot->IsInCombat());
                 },
                 delay);
             botAI->SetNextCheckDelay(delay + 50);
