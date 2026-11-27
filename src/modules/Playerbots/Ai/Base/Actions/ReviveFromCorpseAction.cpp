@@ -217,7 +217,7 @@ bool FindCorpseAction::isUseful()
 WorldSafeLocsEntry const* SpiritHealerAction::GetGrave(bool startZone)
 {
     // 12.x resolves graveyards through ObjectMgr (session-less safe).
-    WorldSafeLocsEntry const* closest = sObjectMgr->GetClosestGraveyard(bot->GetWorldLocation(), bot->GetTeamId(), bot);
+    WorldSafeLocsEntry const* closest = sObjectMgr->GetClosestGraveyard(bot->GetWorldLocation(), bot->GetTeam(), bot);
 
     if (!startZone && closest)
         return closest;
@@ -228,7 +228,7 @@ WorldSafeLocsEntry const* SpiritHealerAction::GetGrave(bool startZone)
         if (groupLeader && groupLeader != bot)
         {
             if (WorldSafeLocsEntry const* leaderGrave =
-                    sObjectMgr->GetClosestGraveyard(groupLeader->GetWorldLocation(), bot->GetTeamId(), groupLeader))
+                    sObjectMgr->GetClosestGraveyard(groupLeader->GetWorldLocation(), bot->GetTeam(), groupLeader))
                 return leaderGrave;
         }
     }
@@ -247,7 +247,7 @@ WorldSafeLocsEntry const* SpiritHealerAction::GetGrave(bool startZone)
                                              travelPos.GetPositionX(), travelPos.GetPositionY(), travelPos.GetPositionZ());
                 WorldLocation loc(travelPos.GetMapId(), travelPos);
                 if (WorldSafeLocsEntry const* grave =
-                        sObjectMgr->GetClosestGraveyardInZone(loc, bot->GetTeamId(), bot, zoneId))
+                        sObjectMgr->GetClosestGraveyardInZone(loc, bot->GetTeam(), bot, zoneId))
                     return grave;
             }
         }
@@ -277,7 +277,7 @@ WorldSafeLocsEntry const* SpiritHealerAction::GetGrave(bool startZone)
                 continue;
 
             WorldSafeLocsEntry const* newGrave =
-                sObjectMgr->GetClosestGraveyard(info->createPosition.Loc, bot->GetTeamId(), nullptr);
+                sObjectMgr->GetClosestGraveyard(info->createPosition.Loc, bot->GetTeam(), nullptr);
             if (!newGrave)
                 continue;
 
