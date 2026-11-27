@@ -23,7 +23,10 @@ bool AcceptResurrectAction::Execute(Event event)
         WorldPacket payload(CMSG_RESURRECT_RESPONSE, 9);
         WorldPackets::Misc::ResurrectResponse response(std::move(payload));
         response.Resurrecter = resurrector;
-        response.Response = 1;                                      // accept
+        // 12.x flipped the reply: 0 accepts, 1 declines (3.3.5 had 1 = accept). Sending 1 ran the
+        // core's reject branch (ClearResurrectRequestData) and the dead bot stayed dead - a player
+        // resurrecting a bot corpse saw no revive at all.
+        response.Response = 0;                                      // accept
         bot->GetSession()->HandleResurrectResponse(response);
     });
 
