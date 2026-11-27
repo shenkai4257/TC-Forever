@@ -555,7 +555,8 @@ void RandomPlayerbotFactory::EnsureBnetAccounts()
         }
 
         LoginDatabase.DirectPExecute(
-            "UPDATE account SET battlenet_account = {}, battlenet_index = 1 WHERE id = {}", bnetId, accountId);
+            "UPDATE account SET battlenet_account = {}, battlenet_index = 1, email = '{}', reg_mail = '{}' WHERE id = {}",
+            bnetId, upperEmail, upperEmail, accountId);
         ++linked;
     } while (rows->NextRow());
 
