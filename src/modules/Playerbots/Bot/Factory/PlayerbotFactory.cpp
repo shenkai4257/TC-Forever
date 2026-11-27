@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotFactory.h"
+#include "CharmInfo.h"
 #include "SpellHistory.h"
 #include "CreatureHelper.h"
 #include "Bag.h"
@@ -1374,6 +1375,95 @@ void PlayerbotFactory::InitPet()
     {
         TC_LOG_ERROR("playerbots", "Cannot create pet for bot {}", bot->GetName().c_str());
         return;
+    }
+
+    // Raise the pet like a player's: Best Friend and fed, then trained with the best rank of each
+    // damage ability of its family its level and training points allow, plus Growl (the taunt that
+    // pulls a mob off the hunter), everything on autocast. Ported from V2's RaiseGrantedHunterPet:
+    // a fresh tame is Rebellious and knows only its default spells, so it never taunts.
+    {
+        pet->InitLoyalty(Pet::BEST_FRIEND, Pet::GetLoyaltyStartPoints(Pet::BEST_FRIEND));
+        pet->SetPower(POWER_HAPPINESS, Pet::HAPPINESS_MAX);
+
+        uint32 budget = pet->GetTrainingPointsTotal();
+        std::vector<uint32> learned;
+        std::set<uint32> chains;
+
+        // The highest rank of a chain the pet's level reaches and the points pay for (0 = free
+        // abilities such as Growl are handled separately, they are not family damage abilities).
+        auto learnBestRank = [&](uint32 firstSpell) -> uint32
+        {
+            if (!firstSpell || !Pet::GetSpellTrainingPoints(firstSpell) || !chains.insert(firstSpell).second)
+                return 0;
+            uint32 best = 0;
+            for (uint32 id = firstSpell; id; id = sSpellMgr->GetNextSpellInChain(id))
+            {
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+                if (!info || info->SpellLevel > pet->GetLevel() || Pet::GetSpellTrainingPoints(id) > budget)
+                    break;
+                best = id;
+            }
+            return best;
+        };
+
+        auto learnDamage = [&](uint32 firstSpell)
+        {
+            uint32 const best = learnBestRank(firstSpell);
+            SpellInfo const* info = best ? sSpellMgr->GetSpellInfo(best, DIFFICULTY_NONE) : nullptr;
+            if (!info || info->IsPositive() || !info->IsAutocastable())
+                return;
+            bool damaging = false;
+            for (SpellEffectInfo const& eff : info->GetEffects())
+                damaging = damaging || eff.IsEffect(SPELL_EFFECT_SCHOOL_DAMAGE) || eff.IsEffect(SPELL_EFFECT_WEAPON_DAMAGE) ||
+                           eff.IsEffect(SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL) || eff.IsEffect(SPELL_EFFECT_NORMALIZED_WEAPON_DMG) ||
+                           eff.IsEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+            if (!damaging)
+                return;
+            budget -= Pet::GetSpellTrainingPoints(best);
+            learned.push_back(best);
+        };
+
+        CreatureTemplate const* petTpl = pet->GetCreatureTemplate();
+        CreatureFamilyEntry const* family = petTpl && petTpl->family ? sCreatureFamilyStore.LookupEntry(petTpl->family) : nullptr;
+        if (family)
+        {
+            for (uint8 line = 0; line < 2; ++line)
+            {
+                if (!family->SkillLine[line])
+                    continue;
+                if (std::vector<SkillLineAbilityEntry const*> const* abilities =
+                        sDB2Manager.GetSkillLineAbilitiesBySkill(family->SkillLine[line]))
+                    for (SkillLineAbilityEntry const* ability : *abilities)
+                        learnDamage(sSpellMgr->GetFirstSpellInChain(ability->Spell));
+            }
+        }
+
+        // Growl (2649-chain) is the pet taunt: free, learned by every pet, and not part of the
+        // family damage lines - teach the best rank the pet's level allows.
+        uint32 bestGrowl = 0;
+        for (uint32 id = sSpellMgr->GetFirstSpellInChain(2649); id; id = sSpellMgr->GetNextSpellInChain(id))
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+            if (!info || info->SpellLevel > pet->GetLevel())
+                break;
+            bestGrowl = id;
+        }
+        if (bestGrowl && !pet->HasSpell(bestGrowl))
+            learned.push_back(bestGrowl);
+
+        for (uint32 spellId : learned)
+        {
+            pet->learnSpell(spellId);
+            if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+            {
+                pet->ToggleAutocast(info, true);
+                if (CharmInfo* charmInfo = pet->GetCharmInfo())
+                    charmInfo->SetSpellAutocast(info, true);
+            }
+        }
+        pet->UpdateTrainingPoints();
+        TC_LOG_INFO("playerbots", "{}: pet {} (family {}) raised: Best Friend, {} abilities trained ({} of {} points left)",
+            bot->GetName(), pet->GetEntry(), petTpl ? petTpl->family : 0, learned.size(), budget, pet->GetTrainingPointsTotal());
     }
 
     // TC_LOG_INFO("playerbots", "Start make spell auto cast for {} spells. {} already auto casted.", pet->m_spells.size(),

@@ -222,6 +222,7 @@ public:
         return ActionThreatType::None;
     }
     bool isUseful() override;
+    bool Execute(Event event) override;
 };
 
 class CastArcaneShotAction : public CastSpellAction

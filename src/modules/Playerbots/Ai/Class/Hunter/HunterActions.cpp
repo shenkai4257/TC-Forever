@@ -59,6 +59,17 @@ bool FeedPetAction::Execute(Event /*event*/)
     return true;
 }
 
+bool CastAutoShotAction::Execute(Event event)
+{
+    Unit* target = GetTarget();
+    bool const ok = CastSpellAction::Execute(event);
+    TC_LOG_INFO("playerbots", "[auto shot] {} cast {} (target {}, current autorepeat {}, current spell {})",
+        bot->GetName(), ok ? "ok" : "FAILED", target ? target->GetName() : "none",
+        bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) ? bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo->Id : 0,
+        bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id : 0);
+    return ok;
+}
+
 bool CastAutoShotAction::isUseful()
 {
     if (botAI->IsInVehicle() && !botAI->IsInVehicle(false, false, true))
