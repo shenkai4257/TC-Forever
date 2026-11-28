@@ -10,6 +10,9 @@
 #include "LastMovementValue.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "Random.h"
+#include "Timer.h"
+#include "Position.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
@@ -218,13 +221,94 @@ bool FollowAction::Execute(Event /*event*/)
     }
     else
     {
+        // Random human-like hop while following. Parameters come from the 1.60 client jump packet
+        // (vertical 7.96, horizontal = run speed, g = 19.6 -> 1.62y high, 5.69y far, 0.81s airborne).
+        if (master && master->IsInWorld() && bot->IsAlive() && master->IsAlive() &&
+            !bot->IsInCombat() && !bot->IsFlying() && !bot->IsInWater())
+        {
+            uint32 const now = getMSTime();
+
+            // The second hop of the pair, right after the first one lands.
+            if (pendingSecondJump && now >= secondJumpTime)
+            {
+                pendingSecondJump = false;
+                if (DoRandomJump())
+                    return true;
+            }
+
+            float const distToMaster = bot->GetDistance(master);
+            if (!pendingSecondJump && distToMaster > 5.0f && distToMaster < 30.0f &&
+                (now - lastJumpTime) > 20000 && urand(0, 100) < 5 && DoRandomJump())
+            {
+                lastJumpTime = now;
+                pendingSecondJump = true;
+                secondJumpTime = now + 850;   // ~0.81s flight + a little slack
+                return true;
+            }
+        }
+
         WorldLocation loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || loc.GetMapId() == MAPID_INVALID)
+        {
+            // The formation slot has no usable landing point here (narrow tunnel, stairs):
+            // degrade to the melee behaviour - direct follow of the master (core MoveFollow).
+            if (master && master->IsInWorld() && master->IsAlive())
+                return Follow(master);
+            return false;
+        }
+
+        // The formation point's Z was resolved against the master's collision height; clamp it to
+        // the bot's own model height so short races (gnome/dwarf) do not get a spline end below
+        // their feet, which the client renders as a brief fall animation.
+        if (!bot->IsFlying())
+        {
+            float followZ = loc.GetPositionZ();
+            bot->UpdateAllowedPositionZ(loc.GetPositionX(), loc.GetPositionY(), followZ);
+            loc = WorldLocation(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), followZ);
+        }
+
+        // Formation slot -> (range, angle) relative to the master, then let the core
+        // FollowMovementGenerator track it. Unlike MovePoint (Clear + new spline every tick), the
+        // generator keeps the current relative angle inside the ChaseAngle tolerance and only
+        // re-paths when the master actually drifts, which is what makes the "melee" formation
+        // stable in narrow tunnels and stairs.
+        if (!master || !master->IsInWorld())
+            return false;
+        if (!IsMovingAllowed())
             return false;
 
-        MovementPriority priority = botAI->GetState() == BOT_STATE_COMBAT ? MovementPriority::MOVEMENT_COMBAT : MovementPriority::MOVEMENT_NORMAL;
-        moved = MoveTo(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ(), false, false, false,
-                       true, priority, true);
+        float const toSlotX = loc.GetPositionX() - master->GetPositionX();
+        float const toSlotY = loc.GetPositionY() - master->GetPositionY();
+        // Keep a minimum follow distance: handing the generator a 0.2-yard range makes it start
+        // and stop a short spline over and over (visible as a stuttering run animation).
+        float const followRange = std::max(std::sqrt(toSlotX * toSlotX + toSlotY * toSlotY), 0.75f);
+        float const followAngle = Position::NormalizeOrientation(
+            std::atan2(toSlotY, toSlotX) - master->GetOrientation());
+
+        bool const sameTarget = (lastFollowTarget == master->GetGUID());
+        // Rebuilding restarts the follow spline (Clear + new generator) and that reads as a hitch
+        // in the run animation - and a lagging bot is ALWAYS farther than a few yards from the
+        // slot while the master runs, so "bot is far from the slot" must never trigger a rebuild.
+        // Once following, the core generator keeps up by itself: it holds the relative angle
+        // inside the ChaseAngle tolerance and re-paths when the master drifts. Only the follow
+        // RANGE really changes (chaos random offset); rebuild for that, for a target change, and
+        // nothing else.
+        bool const following =
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE;
+        bool const needsRebuild = !following || !sameTarget || lastFollowRange < 0.0f ||
+                                  std::fabs(followRange - lastFollowRange) > 1.0f;
+
+        lastFollowTarget = master->GetGUID();
+        lastFollowRange = followRange;
+        lastFollowAngle = followAngle;
+
+        if (!needsRebuild)
+            return true;   // already following with compatible parameters
+
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            bot->GetMotionMaster()->Clear();
+
+        moved = Follow(master, followRange, followAngle);
     }
 
     // This section has been commented out because it was forcing the pet to
@@ -286,9 +370,15 @@ bool FollowAction::isUseful()
     {
         WorldLocation loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || bot->GetMapId() != loc.GetMapId())
-            return false;
-
-        distance = bot->GetDistance(loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
+        {
+            // Unreachable slot: judge usefulness by the direct-follow distance instead, so the
+            // fallback (Follow(master)) can still trigger.
+            if (!fTarget || bot->GetMapId() != fTarget->GetMapId())
+                return false;
+            distance = bot->GetDistance(fTarget->GetPositionX(), fTarget->GetPositionY(), fTarget->GetPositionZ());
+        }
+        else
+            distance = bot->GetDistance(loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
     }
     if (botAI->HasStrategy("master fishing", BOT_STATE_NON_COMBAT))
         return ServerFacade::instance().IsDistanceGreaterThan(distance, sPlayerbotAIConfig.FishingDistanceFromMaster);
@@ -306,5 +396,39 @@ bool FollowAction::CanDeadFollow(Unit* target)
     if (!bot->IsAlive() && (target->IsAlive() || !target->ToPlayer() || !target->ToPlayer()->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
         return false;
 
+    return true;
+}
+
+bool FollowAction::DoRandomJump()
+{
+    // Measured 1.60 client jump parameters: vertical 7.96 y/s, gravity 19.6 y/s^2, horizontal = run
+    // speed. Flight time 2*v/g = 0.812 s, jump distance 5.69 y, apex 1.62 y.
+    constexpr float kVerticalSpeed = 7.96f;
+    constexpr float kGravity = 19.6f;
+
+    float const horizontalSpeed = bot->GetSpeed(MOVE_RUN);
+    float const flightTime = 2.0f * kVerticalSpeed / kGravity;
+    float const jumpDistance = horizontalSpeed * flightTime;
+    float const jumpHeight = (kVerticalSpeed * kVerticalSpeed) / (2.0f * kGravity);
+
+    float const angle = bot->GetOrientation();
+    float x = bot->GetPositionX() + std::cos(angle) * jumpDistance;
+    float y = bot->GetPositionY() + std::sin(angle) * jumpDistance;
+    float z = bot->GetPositionZ();
+    bot->UpdateAllowedPositionZ(x, y, z);
+
+    // Do not jump off a descending slope: the parabolic path would sink into the ground (the client
+    // does not collide along the jump) and the landing spot would appear to float.
+    if (z <= INVALID_HEIGHT || bot->GetPositionZ() - z > 1.0f)
+        return false;
+
+    // Low ceiling: the 1.62y apex would clip the floor above (old report: jumping indoors popped the
+    // bot through the ceiling). Require clear line of sight 2.2y above the head.
+    if (!bot->IsWithinLOS(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + 2.2f))
+        return false;
+
+    // 12.x MoveJump derives the apex from duration^2, so pin min/max height to the measured 1.62y.
+    bot->GetMotionMaster()->MoveJump(/*id*/ 0, Position(x, y, z, bot->GetOrientation()),
+                                     horizontalSpeed, jumpHeight, jumpHeight);
     return true;
 }

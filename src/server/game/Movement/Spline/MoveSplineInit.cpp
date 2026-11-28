@@ -37,6 +37,33 @@ namespace Movement
         {
             return unit->IsPlayer() || unit->GetCharmerOrOwnerGUID().IsPlayer();
         }
+
+        // Client-side merge chain tracker. The 12.x client APPENDS every new spline packet to the one
+        // that is still running (Unit_C.cpp(9651) "count(18) index(7) ... mergePathResult(12)"; a WSG
+        // fight grew a 76-point chain and asserted). The crash is an unbounded chain, not merging
+        // itself: keep an estimate of how many points the client still has queued, and only clear it
+        // with a stop when the next path would push the chain near the client limit.
+        struct MergeChainState
+        {
+            uint32 Points = 0;        // estimated points still queued on the client
+            uint32 StartedMs = 0;     // when the last spline packet was sent
+            uint32 DurationMs = 0;    // its duration (estimate of how fast the chain drains)
+        };
+
+        constexpr uint32 MAX_MERGED_CHAIN_POINTS = 12;   // client asserts around 18, keep a margin
+
+        uint32 EstimateQueuedPoints(MergeChainState const& chain, uint32 nowMs)
+        {
+            if (!chain.Points || !chain.DurationMs)
+                return 0;
+
+            uint32 const elapsed = nowMs - chain.StartedMs;
+            if (elapsed >= chain.DurationMs)
+                return 0;
+
+            double const left = 1.0 - double(elapsed) / double(chain.DurationMs);
+            return uint32(double(chain.Points) * left);
+        }
     }
 
     // Transforms coordinates from global to transport offsets
@@ -219,18 +246,29 @@ namespace Movement
         // "not finalized" misses the common case: the third WSG crash had the unit at the same spot with a 76-point merged path although
         // this stop was already there. A player unit that got a spline in the last 3 s is stopped on the client as well. The map is
         // thread_local (a unit is updated by one map thread at a time; a stale entry on another thread only costs an extra stop).
+        thread_local std::unordered_map<uint64, MergeChainState> s_mergeChain;
+
         if (PlayerSideUnit(unit))
         {
-            thread_local std::unordered_map<uint64, uint32> s_lastSplineMs;
+            uint64 const chainKey = unit->GetGUID().GetCounter();
+            MergeChainState& chain = s_mergeChain[chainKey];
             uint32 const nowMs = getMSTime();
-            uint32& last = s_lastSplineMs[unit->GetGUID().GetCounter()];
-            // A pet re-paths every follow step: its window is shorter so it does not stop and start continuously.
-            bool const recent = last != 0 && (nowMs - last) < (unit->IsPlayer() ? 3000u : 1000u);
-            if (!move_spline.Finalized() || recent)
+
+            uint32 const queued = EstimateQueuedPoints(chain, nowMs);
+            uint32 const newPoints = uint32(args.path.size());
+
+            // +2 points of slack for the latency between the server and the client clock.
+            bool const mergeFits = (queued + newPoints + 2u) <= MAX_MERGED_CHAIN_POINTS;
+            bool const splineRunning = !move_spline.Finalized();
+
+            if ((splineRunning || queued) && !mergeFits)
+            {
                 MoveSplineInit(unit).Stop(true);
-            last = nowMs;
-            if (s_lastSplineMs.size() > 8192)
-                s_lastSplineMs.clear();
+                chain = MergeChainState{};
+            }
+
+            if (s_mergeChain.size() > 8192)
+                s_mergeChain.clear();
         }
 
         unit->m_movementInfo.SetMovementFlags(moveFlags);
@@ -247,6 +285,18 @@ namespace Movement
         }
 
         unit->SendMessageToSet(packet.Write(), true);
+
+        if (PlayerSideUnit(unit))
+        {
+            uint64 const chainKey = unit->GetGUID().GetCounter();
+            uint32 const nowMs = getMSTime();
+            MergeChainState& chain = s_mergeChain[chainKey];
+            // If the chain was just cleared by a stop above, only the new path is queued.
+            uint32 const queued = (chain.StartedMs == nowMs) ? 0u : EstimateQueuedPoints(chain, nowMs);
+            chain.Points = queued + uint32(args.path.size());
+            chain.StartedMs = nowMs;
+            chain.DurationMs = uint32(std::max(1, move_spline.Duration()));
+        }
 
         return move_spline.Duration();
     }

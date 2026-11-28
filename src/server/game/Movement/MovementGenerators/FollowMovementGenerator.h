@@ -61,6 +61,11 @@ class FollowMovementGenerator : public MovementGenerator, public AbstractFollowe
         Optional<TimeTracker> _duration;
         std::unique_ptr<PathGenerator> _path;
         Optional<Position> _lastTargetPosition;
+        // Last position predicted from the target's movement flags (see PredictPosition below).
+        // Used to keep following a running target instead of stopping at every snap point.
+        Optional<Position> _lastPredictedPosition;
+        // Minimum time between two predicted-follow re-paths while the master keeps running.
+        uint32 _predictedRepathCooldown = 0;
         bool _throttleRepath = false;   // owner is a playerbot, or a pet / guardian of a player: see Update
 };
 

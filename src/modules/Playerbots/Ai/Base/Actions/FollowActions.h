@@ -19,6 +19,23 @@ public:
     bool Execute(Event event) override;
     bool isUseful() override;
     bool CanDeadFollow(Unit* target);
+
+    // Random "human-like" hop while following the master: one jump now, a second one after landing.
+    bool DoRandomJump();
+
+private:
+    // State for the MoveFollow-based formation follow (see Execute): the core follow generator
+    // keeps its own (range, angle) from MoveFollow(), so remember what we handed it and only
+    // rebuild the generator when the formation slot moves noticeably.
+    ObjectGuid lastFollowTarget;
+    float lastFollowRange = -1.0f;
+    float lastFollowAngle = 0.0f;
+
+    // Random jump state (values from the 1.60 client jump packet: z=-7.96 vertical, xy=7.00
+    // horizontal, g=19.6 -> 1.62y high, 5.69y far, 0.812s airborne).
+    uint32 lastJumpTime = 0;
+    bool pendingSecondJump = false;
+    uint32 secondJumpTime = 0;
 };
 
 #endif

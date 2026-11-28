@@ -25,6 +25,7 @@
 #include "Pet.h"
 #include "Unit.h"
 #include "Player.h"
+#include "Random.h"
 #include "WorldSession.h"
 
 // Target drift (yards) a playerbot follower tolerates before re-pathing a follow spline that is
@@ -59,6 +60,60 @@ static bool PositionOkay(Unit* owner, Unit* target, float range, Optional<ChaseA
         return false;
 
     return !angle || angle->IsAngleOkay(target->GetRelativeAngle(owner));
+}
+
+// AC 3.3.5 TargetedMovementGenerator::PredictPosition(): the client sends MSG_MOVE_START_FORWARD a
+// moment before the first heartbeat, so the server position of a running leader is always slightly
+// behind where it really is. Extrapolating half a second along its movement flags keeps the follow
+// spline pointing ahead of the leader instead of at a point it has already passed.
+static Position PredictPosition(Unit* target)
+{
+    Position pos = target->GetPosition();
+    MovementInfo const& movementInfo = target->m_movementInfo;
+    float const speed = target->GetSpeed(target->IsWalking() ? MOVE_WALK : MOVE_RUN) * 0.5f;
+    float const orientation = target->GetOrientation();
+
+    if (movementInfo.HasMovementFlag(MOVEMENTFLAG_FORWARD))
+    {
+        pos.m_positionX += std::cos(orientation) * speed;
+        pos.m_positionY += std::sin(orientation) * speed;
+    }
+    else if (movementInfo.HasMovementFlag(MOVEMENTFLAG_BACKWARD))
+    {
+        pos.m_positionX -= std::cos(orientation) * speed;
+        pos.m_positionY -= std::sin(orientation) * speed;
+    }
+
+    if (movementInfo.HasMovementFlag(MOVEMENTFLAG_STRAFE_LEFT))
+    {
+        pos.m_positionX += std::cos(orientation + float(M_PI) / 2.0f) * speed;
+        pos.m_positionY += std::sin(orientation + float(M_PI) / 2.0f) * speed;
+    }
+    else if (movementInfo.HasMovementFlag(MOVEMENTFLAG_STRAFE_RIGHT))
+    {
+        pos.m_positionX += std::cos(orientation - float(M_PI) / 2.0f) * speed;
+        pos.m_positionY += std::sin(orientation - float(M_PI) / 2.0f) * speed;
+    }
+
+    return pos;
+}
+
+static bool IsValidPredictedPosition(Unit* target, Position const& predicted)
+{
+    Position current = target->GetPosition();
+    float const dx = predicted.GetPositionX() - current.GetPositionX();
+    float const dy = predicted.GetPositionY() - current.GetPositionY();
+    if (dx * dx + dy * dy > 15.0f * 15.0f)
+        return false;
+
+    // Do not follow into geometry: keep the current (known good) position instead.
+    return target->IsWithinLOS(predicted.GetPositionX(), predicted.GetPositionY(), predicted.GetPositionZ());
+}
+
+static bool IsTargetMoving(Unit* target)
+{
+    return target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD |
+                                                 MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT);
 }
 
 bool FollowMovementGenerator::Initialize(Unit* owner)
@@ -124,7 +179,8 @@ bool FollowMovementGenerator::Update(Unit* owner, uint32 diff)
     if (_checkTimer.Passed())
     {
         _checkTimer.Reset(CHECK_INTERVAL);
-        if (HasFlag(MOVEMENTGENERATOR_FLAG_INFORM_ENABLED) && PositionOkay(owner, target, range, _angle))
+        if (HasFlag(MOVEMENTGENERATOR_FLAG_INFORM_ENABLED) && !IsTargetMoving(target) &&
+            PositionOkay(owner, target, range, _angle))
         {
             RemoveFlag(MOVEMENTGENERATOR_FLAG_INFORM_ENABLED);
             _path = nullptr;
@@ -150,14 +206,61 @@ bool FollowMovementGenerator::Update(Unit* owner, uint32 diff)
     // per bot per second to every viewer (and a pathfind each), which chokes the client.
     // _lastTargetPosition is left untouched while holding, so the drift accumulates; a
     // finished spline, a speed change (reset) or a large drift re-paths exactly as before.
-    if (_throttleRepath && _lastTargetPosition && owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) && !owner->movespline->Finalized()
+    // Only playerbot owners get the predictive follow: a bot's movement is driven by server
+    // splines, while pets/guardians have their own speed inheritance and were getting a new
+    // spline every tick (visible as a constantly restarting run animation).
+    Player* const playerOwner = owner->ToPlayer();
+    bool const isBotOwner = playerOwner && playerOwner->GetSession() && playerOwner->GetSession()->IsBot();
+    bool const targetMoving = isBotOwner && IsTargetMoving(target);
+
+    // While the target runs, aim at its predicted position (AC 3.3.5 behaviour): a moving target is
+    // never "in position", so the follower keeps running instead of reaching the last snap point,
+    // stopping, and restarting once the leader drifted far enough. Only re-path when the predicted
+    // point actually changed (0.5y), which keeps the pathfinder load bounded.
+    Position followPosition = target->GetPosition();
+    if (targetMoving)
+    {
+        // AC keeps a noticeably lazier follow than one re-path per map update: while the spline
+        // is still running, wait out a short cooldown before predicting/re-pathing again. This is
+        // what makes the follower feel like a companion instead of a mirror of every input.
+        if (_predictedRepathCooldown > 0)
+        {
+            _predictedRepathCooldown = (_predictedRepathCooldown > diff) ? _predictedRepathCooldown - diff : 0;
+            return true;
+        }
+
+        Position const predicted = PredictPosition(target);
+        if (_lastPredictedPosition)
+        {
+            float const pdx = predicted.GetPositionX() - _lastPredictedPosition->GetPositionX();
+            float const pdy = predicted.GetPositionY() - _lastPredictedPosition->GetPositionY();
+            if (pdx * pdx + pdy * pdy < 0.25f)
+                return true;   // prediction did not move - keep the spline that is already running
+        }
+
+        if (IsValidPredictedPosition(target, predicted))
+        {
+            _lastPredictedPosition = predicted;
+            followPosition = predicted;
+        }
+        else
+            _lastPredictedPosition.reset();
+    }
+    else
+    {
+        _lastPredictedPosition.reset();
+    }
+
+    if (_throttleRepath && _lastTargetPosition && owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE)
+        && !owner->movespline->Finalized()
         && _lastTargetPosition->GetExactDistSq(target->GetPosition()) < FOLLOW_BOT_REPATH_DIST * FOLLOW_BOT_REPATH_DIST)
         return true;
 
-    if (!_lastTargetPosition || _lastTargetPosition->GetExactDistSq(target->GetPosition()) > 0.0f)
+    if (!_lastTargetPosition || _lastTargetPosition->GetExactDistSq(target->GetPosition()) > 0.0f || targetMoving)
     {
         _lastTargetPosition = target->GetPosition();
-        if (owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) || !PositionOkay(owner, target, range + FOLLOW_RANGE_TOLERANCE))
+        if (owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) || targetMoving
+            || !PositionOkay(owner, target, range + FOLLOW_RANGE_TOLERANCE))
         {
             if (!_path)
                 _path = std::make_unique<PathGenerator>(owner);
@@ -179,7 +282,15 @@ bool FollowMovementGenerator::Update(Unit* owner, uint32 diff)
                     tAngle = _angle->LowerBound();
             }
 
-            target->GetNearPoint(owner, x, y, z, range, target->ToAbsoluteAngle(tAngle));
+            if (targetMoving)
+            {
+                float const absAngle = target->ToAbsoluteAngle(tAngle);
+                x = followPosition.GetPositionX() + std::cos(absAngle) * range;
+                y = followPosition.GetPositionY() + std::sin(absAngle) * range;
+                z = followPosition.GetPositionZ();
+            }
+            else
+                target->GetNearPoint(owner, x, y, z, range, target->ToAbsoluteAngle(tAngle));
 
             // pets are allowed to "cheat" on pathfinding when following their master
             bool allowShortcut = false;
@@ -205,6 +316,12 @@ bool FollowMovementGenerator::Update(Unit* owner, uint32 diff)
                 init.SetWalk(target->IsWalking());
             init.SetFacing(target->GetOrientation());
             init.Launch();
+            if (targetMoving)
+            {
+                // Per-unit randomized cadence: a fixed tick for every follower makes a group move in
+                // lockstep and reads as artificial. Each unit re-randomizes on every re-path.
+                _predictedRepathCooldown = urand(500, 700);
+            }
         }
     }
     return true;

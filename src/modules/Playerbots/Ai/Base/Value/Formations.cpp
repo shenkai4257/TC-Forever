@@ -14,6 +14,44 @@
 
 WorldLocation Formation::NullLocation = WorldLocation();
 
+// A follow point this far below the master is on the floor below it (the edge of a bridge, a
+// staircase or a canal bank in Stormwind). The navmesh clamp / ground probe work on x/y only, so
+// a point just past such an edge resolves to the lower surface and the bot walks under it.
+static constexpr float FOLLOW_MAX_Z_DROP = 3.0f;
+
+// 2026-11-28: a formation slot that lands inside geometry used to be accepted anyway. The failing
+// branch kept the requested X/Y (inside the wall) and only fixed Z, then MoveTo's PathGenerator
+// snapped that point to the nearest walkable polygon - which can be on another level or many yards
+// away. The bot walked there and stalled (IsDuplicateMove). A slot that cannot be resolved to a
+// point still near the requested one is now reported as NullLocation: FollowAction degrades to the
+// melee behaviour (Follow(master) -> core MoveFollow), which is known to be safe in narrow tunnels
+// and stairs.
+namespace
+{
+    WorldLocation ResolveFormationSlot(Player* master, Map* map, float angle, float range,
+                                       float offsetX, float offsetY)
+    {
+        constexpr float kSnapTol2  = 0.25f;   // 0.5 yards horizontal snap tolerance
+        constexpr float kMaxZDrift = 1.0f;    // 1 yard vertical snap tolerance
+
+        float const px = master->GetPositionX() + std::cos(angle) * range + offsetX;
+        float const py = master->GetPositionY() + std::sin(angle) * range + offsetY;
+        float const pz = master->GetPositionZ() + master->GetHoverOffset();
+        float ox = px, oy = py, oz = pz;
+
+        if (!PlayerbotGeo::CheckCollisionAndGetValidCoords(map, master,
+                master->GetPositionX(), master->GetPositionY(), master->GetPositionZ(),
+                ox, oy, oz, true, FOLLOW_MAX_Z_DROP))
+            return Formation::NullLocation;
+
+        float const dx = ox - px, dy = oy - py;
+        if (dx * dx + dy * dy > kSnapTol2 || std::fabs(oz - pz) > kMaxZDrift)
+            return Formation::NullLocation;   // snapped to another level / distant polygon
+
+        return WorldLocation(master->GetMapId(), ox, oy, oz);
+    }
+}
+
 bool IsSameLocation(WorldLocation const& a, WorldLocation const& b)
 {
     return a.GetPositionX() == b.GetPositionX() && a.GetPositionY() == b.GetPositionY() &&
@@ -112,20 +150,9 @@ public:
         if (!ValidateTargetContext(master, bot, map))
             return Formation::NullLocation;
 
-        float range = sPlayerbotAIConfig.FollowDistance;
-        float angle = GetFollowAngle();
-        float x = master->GetPositionX() + cos(angle) * range;
-        float y = master->GetPositionY() + sin(angle) * range;
-        float z = master->GetPositionZ() + master->GetHoverOffset();
-        if (!PlayerbotGeo::CheckCollisionAndGetValidCoords(map, master, master->GetPositionX(), master->GetPositionY(),
-                                                  master->GetPositionZ(), x, y, z))
-        {
-            x = master->GetPositionX() + cos(angle) * range;
-            y = master->GetPositionY() + sin(angle) * range;
-            z = master->GetPositionZ() + master->GetHoverOffset();
-            master->UpdateAllowedPositionZ(x, y, z);
-        }
-        return WorldLocation(master->GetMapId(), x, y, z);
+        float const range = sPlayerbotAIConfig.FollowDistance;
+        float const angle = GetFollowAngle();
+        return ResolveFormationSlot(master, map, angle, range, 0.0f, 0.0f);
     }
 
     float GetMaxDistance() override { return sPlayerbotAIConfig.FollowDistance; }
@@ -156,19 +183,29 @@ public:
             dr = std::sqrt(dx * dx + dy * dy);
         }
 
-        float x = master->GetPositionX() + std::cos(angle) * range + dx;
-        float y = master->GetPositionY() + std::sin(angle) * range + dy;
-        float z = master->GetPositionZ() + master->GetHoverOffset();
+        WorldLocation slot = ResolveFormationSlot(master, map, angle, range, dx, dy);
+        if (Formation::IsNullLocation(slot))
+            return slot;   // unreachable: FollowAction falls back to direct follow
 
-        if (!PlayerbotGeo::CheckCollisionAndGetValidCoords(map, master, master->GetPositionX(), master->GetPositionY(),
-                                                  master->GetPositionZ(), x, y, z))
+        float x = slot.GetPositionX();
+        float y = slot.GetPositionY();
+        float z = slot.GetPositionZ();
+
+        // Keep the 3D (absolute) distance to the master at `range`: on a slope the horizontal
+        // offset shrinks by sqrt(range^2 - dz^2), so the follower does not run ahead of the
+        // master up a ramp just to keep the horizontal projection at FollowDistance.
         {
-            // Recompute a clean fallback and clamp Z
-            x = master->GetPositionX() + std::cos(angle) * range + dx;
-            y = master->GetPositionY() + std::sin(angle) * range + dy;
-            z = master->GetPositionZ() + master->GetHoverOffset();
-
-            master->UpdateAllowedPositionZ(x, y, z);
+            float const dz = z - master->GetPositionZ();
+            float const horizontal = std::sqrt(std::max(range * range - dz * dz, 0.0f));
+            float const dirX = x - master->GetPositionX();
+            float const dirY = y - master->GetPositionY();
+            float const dirLen = std::sqrt(dirX * dirX + dirY * dirY);
+            if (dirLen > 0.001f)
+            {
+                x = master->GetPositionX() + dirX / dirLen * horizontal;
+                y = master->GetPositionY() + dirY / dirLen * horizontal;
+                bot->UpdateAllowedPositionZ(x, y, z);
+            }
         }
 
         return WorldLocation(master->GetMapId(), x, y, z);
@@ -689,8 +726,16 @@ WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float dif
             }
 
             // if fully loaded check collision and applies coordinate corrections if needed
-            PlayerbotGeo::CheckCollisionAndGetValidCoords(map, master, master->GetPositionX(), master->GetPositionY(),
-                                                 master->GetPositionZ(), lx, ly, lz);
+            bool const valid = PlayerbotGeo::CheckCollisionAndGetValidCoords(map, master, master->GetPositionX(),
+                master->GetPositionY(), master->GetPositionZ(), lx, ly, lz, true, FOLLOW_MAX_Z_DROP);
+            float const followDx = lx - master->GetPositionX();
+            float const followDy = ly - master->GetPositionY();
+            if (!valid || master->GetPositionZ() - lz > FOLLOW_MAX_Z_DROP + std::sqrt(followDx * followDx + followDy * followDy))
+            {
+                // No usable floor beside the master (or it is the floor below): walk to the
+                // master's own position for this step instead of under the bridge/staircase.
+                return WorldLocation(bot->GetMapId(), master->GetPositionX(), master->GetPositionY(), master->GetPositionZ());
+            }
 
             return WorldLocation(bot->GetMapId(), lx, ly, lz);
         }
