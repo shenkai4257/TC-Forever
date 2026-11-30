@@ -19,10 +19,9 @@ constexpr uint32 SKILL_FIRST_AID = 129;
 constexpr uint8 BANK_SLOT_ITEM_START = 63;  // = BANK_SLOT_BAG_START
 constexpr uint8 BANK_SLOT_ITEM_END = 63;    // = BANK_SLOT_BAG_START
 
-// Classic 1.60 has no keyring container: keys live in the normal bags, so the
-// ported keyring loops stay correct as no-ops.
-constexpr uint8 KEYRING_SLOT_START = 0;
-constexpr uint8 KEYRING_SLOT_END = 0;
+// The key ring slots come from core Player.h (KeyRingSlots: 112..143, the client's
+// own KEYRING container). The ported loops that walk them now move key ring items
+// there instead of treating the range as empty.
 
 #include "FieldHelper.h"
 #include "PreparedStatementHelper.h"

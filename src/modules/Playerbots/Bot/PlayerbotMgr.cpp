@@ -4,6 +4,7 @@
  * or (at your option) any later version.
  */
 
+#include "AiFactory.h"
 #include "ClassicSpec.h"
 #include "ClassicTalentsApply.h"
 #include "ClassicTalentBuilds.h"
@@ -554,7 +555,11 @@ void PlayerbotHolder::OnBotLogin(Player* const bot)
                     specs.push_back(build.spec);
             if (!specs.empty() && !Classic::GetSpecOverride(bot->GetGUID()))
                 Classic::SetSpecOverride(bot, specs[urand(0, specs.size() - 1)]);
+            uint8 const tabBefore = AiFactory::GetPlayerSpecTab(bot);
             Classic::ApplyClassicTalents(bot, /*force*/ true);
+            // The rotation is chosen by spec; a spec rolled in on login must rebuild the engines.
+            if (AiFactory::GetPlayerSpecTab(bot) != tabBefore)
+                botAI->ResetStrategies();
         }
     }
 
