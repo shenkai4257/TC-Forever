@@ -31,29 +31,72 @@ constexpr uint32 kJourneymanRidingLevel = 60;
 // Preferred mounts per bot, loaded once at startup by LoadPreferredMounts()
 std::unordered_map<uint32, PreferredMountCache> CheckMountStateAction::mountCache;
 
+// Speed tier of a mount spell: 59 = walk pace (60%), 99 = swift (100%).
+// 1.60 mount spells carry ONE effect (EFFECT_0 = apply aura 78, BasePoints 1) and no speed
+// effect at all: the tier comes from the MountCapability the core resolves through
+// Mount.db2 (75 = walk pace, 150 = swift). A spell without a Mount.db2 row has no
+// capability (the core leaves it at walk pace); when a row exists but no capability the
+// given riding skill unlocks, the spell cannot be ridden at all and 0 is returned.
+static int32 MountSpellSpeed(SpellInfo const* spellInfo, uint32 ridingSkill)
+{
+    // Explicit speed effect (other client data, class mounts) wins when present.
+    int32 speed = 0;
+    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+    {
+        switch (effect.ApplyAuraName)
+        {
+            case SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED:
+            case SPELL_AURA_MOD_MOUNTED_SPEED_ALWAYS:
+            case SPELL_AURA_MOD_MOUNTED_SPEED_NOT_STACK:
+                speed = std::max(speed, int32(effect.BasePoints));
+                break;
+            default:
+                break;
+        }
+    }
+    if (speed > 0)
+        return speed;
+
+    MountEntry const* mountEntry = sDB2Manager.GetMount(spellInfo->Id);
+    if (!mountEntry)
+        return 59;
+
+    DB2Manager::MountTypeXCapabilitySet const* capabilities =
+        sDB2Manager.GetMountCapabilities(mountEntry->MountTypeID);
+    if (!capabilities)
+        return 59;
+
+    uint32 bestRank = 0;
+    int32 bestSpeed = 0;
+    for (MountTypeXCapabilityEntry const* mountTypeXCapability : *capabilities)
+    {
+        MountCapabilityEntry const* capability =
+            sMountCapabilityStore.LookupEntry(mountTypeXCapability->MountCapabilityID);
+        if (!capability || capability->ReqRidingSkill > ridingSkill)
+            continue;
+        if (capability->ReqRidingSkill >= bestRank)
+        {
+            bestRank = capability->ReqRidingSkill;
+            bestSpeed = capability->ReqRidingSkill >= 150 ? 99 : 59;
+        }
+    }
+    return bestSpeed;
+}
+
 MountData CollectMountData(Player const* bot)
 {
-    // 12.x keeps only the effects a spell actually defines (vector sized to the last
-    // populated slot), while 3.3.5 read the mount speed from the fixed EFFECT_1/EFFECT_2
-    // slots. Read whichever slots exist; 1.60 mount data may define neither.
-    auto mountSpellSpeed = [](SpellInfo const* spellInfo) -> int32
-    {
-        std::vector<SpellEffectInfo> const& effects = spellInfo->GetEffects();
-        int32 speed = 0;
-        if (effects.size() > EFFECT_1)
-            speed = std::max(speed, int32(effects[EFFECT_1].BasePoints));
-        if (effects.size() > EFFECT_2)
-            speed = std::max(speed, int32(effects[EFFECT_2].BasePoints));
-        return speed;
-    };
+    // Speed is a SORT key here, never an admission test (V2 API::mount picks any spell
+    // that applies SPELL_AURA_MOUNTED and only prefers the faster one). Without the
+    // MountCapability tier every mount landed in the 59 bucket and Mount() picked fast and
+    // slow ones at random (owner report 2026-11-30: mixed tiers while following).
+    uint32 const ridingSkill = bot->GetPureSkillValue(SKILL_RIDING);
 
     MountData data;
-    uint32 const ridingSkill = bot->GetPureSkillValue(SKILL_RIDING);
     for (auto const& [spellId, playerSpell] : bot->GetSpellMap())
     {
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-        if (!spellInfo || spellInfo->GetEffects().empty() ||
-            GetEffectOrDefault(spellInfo, EFFECT_0).ApplyAuraName != SPELL_AURA_MOUNTED)
+        // Any effect slot may carry the mount aura (V2 scans all effects); 1.60 puts it in EFFECT_0.
+        if (!spellInfo || !spellInfo->HasAura(SPELL_AURA_MOUNTED))
             continue;
 
         if (playerSpell.state == PLAYERSPELL_REMOVED || !playerSpell.active || spellInfo->IsPassive())
@@ -63,9 +106,9 @@ MountData CollectMountData(Player const* bot)
         if (PlayerbotSpellRepository::Instance().GetRequiredRidingSkill(spellInfo) > ridingSkill)
             continue;
 
-        int32 speed = mountSpellSpeed(spellInfo);
+        int32 speed = MountSpellSpeed(spellInfo, ridingSkill);
         if (speed <= 0)
-            continue;  // no readable speed: leave the spell out of the buckets
+            continue;  // riding tier too low for this mount: never put it in a bucket
 
         // Update max speed if appropriate.
         if (speed > data.maxSpeed)
@@ -360,18 +403,24 @@ bool CheckMountStateAction::TryPreferredMount(Player* master) const
 
 bool CheckMountStateAction::TryRandomMountFiltered(std::map<int32, std::vector<uint32>> const& spells, int32 masterSpeed) const
 {
-    for (auto it = spells.rbegin(); it != spells.rend(); ++it)
+    // Match the master's mount tier: following a walk-pace (59) master on a swift (99)
+    // mount looked wrong in game (owner report 2026-11-30: mixed tiers in one group).
+    // A tier the bot does not own falls back to whatever it has.
+    bool const wantSwift = masterSpeed > 59;
+
+    auto tryTier = [&](bool swift) -> bool
     {
-        int32 currentSpeed = it->first;
-
-        // Ground tiers only: a master at 100% speed wants a 100% mount, not a 60% one.
-        if (masterSpeed > 59 && currentSpeed < 99)
-            continue;
-
-        // Pick a random mount from the candidate group.
-        auto const& ids = it->second;
-        if (!ids.empty())
+        for (auto it = spells.rbegin(); it != spells.rend(); ++it)
         {
+            bool const bucketSwift = it->first >= 99;
+            if (bucketSwift != swift)
+                continue;
+
+            // Pick a random mount from the candidate group.
+            auto const& ids = it->second;
+            if (ids.empty())
+                continue;
+
             // Required here as otherwise bots won't mount in BGs due to them constant moving
             if (bot->isMoving())
                 bot->StopMoving();
@@ -384,8 +433,10 @@ bool CheckMountStateAction::TryRandomMountFiltered(std::map<int32, std::vector<u
                 return true;
             }
         }
-    }
-    return false;
+        return false;
+    };
+
+    return tryTier(wantSwift) || tryTier(!wantSwift);
 }
 
 float CheckMountStateAction::CalculateDismountDistance() const
@@ -439,14 +490,15 @@ int32 CheckMountStateAction::CalculateMasterMountSpeed(Player* master) const
         auto auraEffects = master->GetAuraEffectsByType(SPELL_AURA_MOUNTED);
         if (!auraEffects.empty())
         {
-            SpellInfo const* masterSpell = auraEffects.front()->GetSpellInfo();
-            std::vector<SpellEffectInfo> const& effects = masterSpell->GetEffects();
-            int32 speed = 0;
-            if (effects.size() > EFFECT_1)
-                speed = std::max(speed, int32(effects[EFFECT_1].BasePoints));
-            if (effects.size() > EFFECT_2)
-                speed = std::max(speed, int32(effects[EFFECT_2].BasePoints));
-            // 1.60 mount data may not carry a speed effect; fall back to walk pace.
+            // 1.60 mount spells carry no speed effect: the aura amount holds the
+            // MountCapability the core resolved for this rider (AuraEffect::CalculateAmount),
+            // whose ReqRidingSkill is 75 for walk pace and 150 for swift.
+            AuraEffect const* mountAura = auraEffects.front();
+            if (MountCapabilityEntry const* capability = sMountCapabilityStore.LookupEntry(mountAura->GetAmountAsInt()))
+                return capability->ReqRidingSkill >= 150 ? 99 : 59;
+            // The master's aura carries no capability (client data without Mount.db2 row):
+            // fall back to the same resolution the bot's own mounts use.
+            int32 speed = MountSpellSpeed(mountAura->GetSpellInfo(), master->GetPureSkillValue(SKILL_RIDING));
             return speed > 0 ? speed : 59;
         }
         if (masterInShapeshiftForm == FORM_TRAVEL_FORM)
