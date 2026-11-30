@@ -19,6 +19,7 @@
 #include "InventoryChangeFailureAction.h"
 #include "LeaveGroupAction.h"
 #include "LootAction.h"
+#include "RolePollAction.h"
 #include "LootRollAction.h"
 #include "NamedObjectContext.h"
 #include "PassLeadershipToMasterAction.h"
@@ -83,6 +84,7 @@ public:
         creators["accept duel"] = &WorldPacketActionContext::accept_duel;
         creators["ready check"] = &WorldPacketActionContext::ready_check;
         creators["ready check finished"] = &WorldPacketActionContext::ready_check_finished;
+        creators["role poll"] = &WorldPacketActionContext::role_poll;
         creators["force rebuff"] = &WorldPacketActionContext::force_rebuff;
         creators["ready reply"] = &WorldPacketActionContext::ready_reply;
         creators["uninvite"] = &WorldPacketActionContext::uninvite;
@@ -99,6 +101,7 @@ private:
     static Action* security_check(PlayerbotAI* botAI) { return new SecurityCheckAction(botAI); }
     static Action* uninvite(PlayerbotAI* botAI) { return new UninviteAction(botAI); }
     static Action* ready_check_finished(PlayerbotAI* botAI) { return new FinishReadyCheckAction(botAI); }
+    static Action* role_poll(PlayerbotAI* botAI) { return new RolePollAction(botAI); }
     static Action* ready_check(PlayerbotAI* botAI) { return new ReadyCheckAction(botAI); }
     static Action* accept_duel(PlayerbotAI* botAI) { return new AcceptDuelAction(botAI); }
     static Action* force_rebuff(PlayerbotAI* botAI) { return new ForceRebuffAction(botAI); }

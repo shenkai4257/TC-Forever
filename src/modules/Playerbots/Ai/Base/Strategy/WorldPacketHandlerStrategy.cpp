@@ -45,6 +45,7 @@ void WorldPacketHandlerStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
     triggers.push_back(new TriggerNode("item push result", { NextAction("quest item push result", relevance) }));
     triggers.push_back(new TriggerNode("loot roll won", { NextAction("equip upgrades packet action", relevance) }));
     triggers.push_back(new TriggerNode("ready check finished", { NextAction("ready check finished", relevance) }));
+    triggers.push_back(new TriggerNode("role poll", { NextAction("role poll", relevance) }));
     triggers.push_back(new TriggerNode("often", { NextAction("security check", relevance), NextAction("check mail", relevance) }));
     triggers.push_back(new TriggerNode("guild invite", { NextAction("guild accept", relevance) }));
     triggers.push_back(new TriggerNode("petition offer", { NextAction("petition sign", relevance) }));
@@ -74,6 +75,7 @@ WorldPacketHandlerStrategy::WorldPacketHandlerStrategy(PlayerbotAI* botAI) : Pas
     supported.push_back("check mount state");
     supported.push_back("party command");
     supported.push_back("ready check");
+    supported.push_back("role poll");
     supported.push_back("uninvite");
     supported.push_back("random bot update");
     supported.push_back("inventory change failure");

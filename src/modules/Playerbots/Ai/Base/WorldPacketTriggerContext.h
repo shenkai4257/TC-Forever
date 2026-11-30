@@ -51,6 +51,7 @@ public:
         creators["duel requested"] = &WorldPacketTriggerContext::duel_requested;
         creators["ready check"] = &WorldPacketTriggerContext::ready_check;
         creators["ready check finished"] = &WorldPacketTriggerContext::ready_check_finished;
+        creators["role poll"] = &WorldPacketTriggerContext::role_poll;
         creators["uninvite"] = &WorldPacketTriggerContext::uninvite;
         creators["uninvite guid"] = &WorldPacketTriggerContext::uninvite_guid;
         creators["guild invite"] = &WorldPacketTriggerContext::guild_invite;
@@ -73,6 +74,7 @@ private:
     static Trigger* uninvite(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "uninvite"); }
     static Trigger* uninvite_guid(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "uninvite guid"); }
     static Trigger* ready_check_finished(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "ready check finished"); }
+    static Trigger* role_poll(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "role poll"); }
     static Trigger* ready_check(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "ready check"); }
     static Trigger* duel_requested(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "duel requested"); }
     static Trigger* taxi_done(PlayerbotAI* botAI) { return new WorldPacketTrigger(botAI, "taxi done"); }
