@@ -6,6 +6,7 @@
 
 #include "ReadyCheckAction.h"
 #include "Event.h"
+#include "Group.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "PartyPackets.h"
@@ -160,25 +161,22 @@ public:
     }
 };
 
-bool ReadyCheckAction::Execute(Event event)
+bool ReadyCheckAction::Execute(Event /*event*/)
 {
-    WorldPacket& p = event.getPacket();
-    ObjectGuid player;
-    p.rpos(0);
-    if (!p.empty())
-    {
-        p >> player;
-        if (player == bot->GetGUID())
-            return false;
+    // 12.x starts a ready check with SMSG_READY_CHECK_STARTED (PartyIndex, PartyGUID,
+    // InitiatorGUID, Duration). Its payload does not start with the initiator guid the
+    // 3.3.5 code expected, so do not parse it; only answer while the check is running.
+    Group* group = bot->GetGroup();
+    if (!group || !group->IsReadyCheckStarted())
+        return false;
 
-        // Defer the ready reply until buffs are topped off.
-        if (sPlayerbotAIConfig.ForceRebuffOnReadyCheck && !bot->IsInCombat() &&
-            botAI->HasStrategy("force rebuff", BOT_STATE_NON_COMBAT))
-        {
-            ReportReadinessToMaster();
-            botAI->forceRebuff.Begin(true);
-            return true;
-        }
+    // Defer the ready reply until buffs are topped off.
+    if (sPlayerbotAIConfig.ForceRebuffOnReadyCheck && !bot->IsInCombat() &&
+        botAI->HasStrategy("force rebuff", BOT_STATE_NON_COMBAT))
+    {
+        ReportReadinessToMaster();
+        botAI->forceRebuff.Begin(true);
+        return true;
     }
 
     return ReadyCheck();
