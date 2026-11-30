@@ -24,9 +24,13 @@ namespace PlayerbotGeo
      * Offsets `destX/destY/destZ` to the first collision point (or to the end of the
      * calculated path). Returns false when the destination cannot be used at all.
      * With `failOnCollision`, also returns false when a collider was hit.
+     * With a positive `maxDrop`, also returns false when the resolved destination is that
+     * many yards below the start: the navmesh clamp and the ground probe work on x/y only,
+     * so a point just past the edge of a bridge or a staircase resolves to the floor below.
      */
     bool CheckCollisionAndGetValidCoords(Map* map, WorldObject const* source, float startX, float startY, float startZ,
-                                         float& destX, float& destY, float& destZ, bool failOnCollision = true);
+                                         float& destX, float& destY, float& destZ, bool failOnCollision = true,
+                                         float maxDrop = 0.0f);
 
     /**
      * Rotate by `angle` and move `dist` yards forward, mirroring AC's

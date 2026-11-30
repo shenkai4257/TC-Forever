@@ -6,6 +6,7 @@
 
 #include "StatsCollector.h"
 #include "DB2Stores.h"
+#include "ItemEnchantmentMgr.h"
 #include "ItemTemplate.h"
 #include "PlayerbotCompat.h"
 #include "PlayerbotAI.h"
@@ -15,6 +16,8 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Util.h"
+
+#include <cmath>
 
 namespace
 {
@@ -108,14 +111,20 @@ void StatsCollector::CollectWeaponDamageStats(ItemTemplate const* proto)
 
 void StatsCollector::CollectItemStatValues(ItemTemplate const* proto)
 {
+    // 12.x stores item stats as a percentage (StatPercentEditor) of the random property points
+    // for the item's level/quality/inventory type; Item::GetItemStatValue() applies the same
+    // conversion. 3.3.5 stored the final stat value, so reading the raw percentage here made
+    // every item weight wrong (bots neither valued nor equipped upgrades).
+    float const randomPropPoints = GetRandomPropertyPoints(proto->GetBaseItemLevel(), proto->GetQuality(),
+                                                           proto->GetInventoryType(), proto->GetSubClass());
     for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
     {
         int32 statType = proto->GetStatModifierBonusStat(i);
-        int32 statValue = proto->GetStatPercentEditor(i);
-        if (!statValue)
+        int32 statPercent = proto->GetStatPercentEditor(i);
+        if (!statPercent)
             continue;
 
-        CollectByItemStatType(statType, statValue);
+        CollectByItemStatType(statType, int32(std::round(statPercent * randomPropPoints * 0.0001f)));
     }
 }
 

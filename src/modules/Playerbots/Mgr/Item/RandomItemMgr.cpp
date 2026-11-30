@@ -1541,7 +1541,7 @@ static uint32 GetWeaponSkillId(uint32 subClass)
         case ITEM_SUBCLASS_WEAPON_STAFF:    return SKILL_STAVES;
         case ITEM_SUBCLASS_WEAPON_FIST_WEAPON:     return SKILL_FIST_WEAPONS;
         case ITEM_SUBCLASS_WEAPON_DAGGER:   return SKILL_DAGGERS;
-        case ITEM_SUBCLASS_WEAPON_THROWN:   return SKILL_NONE; // 12.x has no thrown-weapon skill line
+        case ITEM_SUBCLASS_WEAPON_THROWN:   return 176; // Thrown; no 12.x enum, core ItemTemplate::GetSkill uses 176 too
         case ITEM_SUBCLASS_WEAPON_CROSSBOW: return SKILL_CROSSBOWS;
         case ITEM_SUBCLASS_WEAPON_WAND:     return SKILL_WANDS;
         default:                            return SKILL_NONE;
