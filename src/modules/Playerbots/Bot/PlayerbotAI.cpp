@@ -7,9 +7,11 @@
 #include "PlayerbotAI.h"
 #include "SpellHistory.h"
 #include "MovementPackets.h"
+#include "MoveSpline.h"
 #include "ChatPacketHelper.h"
 #include "Bag.h"
 #include "CharacterCache.h"
+#include "ClassicSpec.h"
 #include "AiFactory.h"
 #include "BudgetValues.h"
 #include "Channel.h"
@@ -76,6 +78,10 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+
+// Graccu's Mince Meat Fruitcake: the cheat food recovery aura FoodActions puts on a seated bot.
+// PlayerbotAI keeps such a bot seated between AI ticks (see the master sit/stand sync).
+constexpr uint32 SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE = 25990;
 
 namespace
 {
@@ -236,6 +242,9 @@ PlayerbotAI::PlayerbotAI(Player* bot)
     botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_ROLL, "loot roll");
     botOutgoingPacketHandlers.AddHandler(SMSG_GROUP_DESTROYED, "group destroyed");
     botOutgoingPacketHandlers.AddHandler(SMSG_PARTY_UPDATE, "group list");
+    botOutgoingPacketHandlers.AddHandler(SMSG_READY_CHECK_STARTED, "ready check");
+    botOutgoingPacketHandlers.AddHandler(SMSG_READY_CHECK_COMPLETED, "ready check finished");
+    botOutgoingPacketHandlers.AddHandler(SMSG_ROLE_POLL_INFORM, "role poll");
 
     masterOutgoingPacketHandlers.AddHandler(SMSG_PARTY_COMMAND_RESULT, "party command");
     masterOutgoingPacketHandlers.AddHandler(SMSG_QUEST_GIVER_OFFER_REWARD_MESSAGE, "questgiver quest details");
@@ -570,6 +579,34 @@ void PlayerbotAI::UpdateAIInternal([[maybe_unused]] uint32 elapsed, bool minimal
 
     if (!bot->GetMap())
         return; // instances are created and destroyed on demand
+
+    // Spec changes that bypass ChangeTalentsAction (owner talent code, factory build, console
+    // command) would otherwise keep the old rotation: every combat/non-combat strategy is chosen
+    // by spec. Check a couple of times a second and rebuild the engines when it moved; while in
+    // combat only mark it and refresh when the fight ends.
+    {
+        uint32 const nowMs = getMSTime();
+        if (nowMs - _lastSpecCheckMs >= 2000)
+        {
+            _lastSpecCheckMs = nowMs;
+            uint32 const spec = Playerbot::Classic::EffectiveSpecId(bot);
+            if (_lastEffectiveSpecId == 0)
+                _lastEffectiveSpecId = spec;
+            else if (spec != _lastEffectiveSpecId)
+            {
+                _lastEffectiveSpecId = spec;
+                if (bot->IsInCombat())
+                    _specStrategyRefreshPending = true;
+                else
+                    ResetStrategies();
+            }
+            else if (_specStrategyRefreshPending && !bot->IsInCombat())
+            {
+                _specStrategyRefreshPending = false;
+                ResetStrategies();
+            }
+        }
+    }
 
     // Only build the metric name when the profiler is enabled; start() returns nullptr otherwise.
     PerfMonitorOperation* pmo = nullptr;
@@ -1561,7 +1598,6 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
     // lastSpell.id = 0;
 }
 
-
 void PlayerbotAI::HandleMasterIncomingPacket(WorldPacket const& packet)
 {
     masterIncomingPacketHandlers.AddPacket(packet);
@@ -1694,17 +1730,35 @@ void PlayerbotAI::DoNextAction(bool min)
         else
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
-        if (master->IsSitState() && nextAICheckDelay < 1000)
+        // A bot that sits down to eat or drink must stay seated: the recovery only ticks while
+        // sitting, and standing it up every AI tick dropped it back to the low-health/mana trigger,
+        // so it bounced between sit and stand (owner report 2026-11-29). The cheat food aura and
+        // the food/drink regen auras say the bot is recovering; a plain sit (inn, campfire) does not.
+        bool const seatedForRecovery = bot->IsSitState() &&
+            (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
+             bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
+
+        // The old code gated this on nextAICheckDelay < 1000: an idle bot's AI check delay is set
+        // to 1-2 s, so the gate never passed and the bot stayed on its feet while its owner sat
+        // down (owner report 2026-11-29). Compare the stand state instead and only send a change:
+        // SetStandState is idempotent state-wise, but every call sends a packet.
+        if (master->IsSitState())
         {
-            if (!bot->isMoving() && distance < 10.0f)
+
+            if (!bot->isMoving() && distance < 10.0f && !bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_SIT);
         }
-        else if (nextAICheckDelay < 1000)
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
+        else
+        {
+
+            if (!bot->IsStandState() && !seatedForRecovery)
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+        }
     }
     else if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
-    else if ((nextAICheckDelay < 1000) && bot->IsSitState())
+    else if (bot->IsSitState() && !bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) &&
+             !bot->HasAuraType(SPELL_AURA_MOD_REGEN) && !bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN))
         bot->SetStandState(UNIT_STAND_STATE_STAND);
 
     bool hasMountAura = bot->HasAuraType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED) ||
@@ -2144,7 +2198,6 @@ bool PlayerbotAI::IsMovementImpaired(Unit* unit)
     return unit && (unit->HasAuraType(SPELL_AURA_MOD_ROOT) || unit->HasUnitState(UNIT_STATE_ROOT) || unit->GetSpeedRate(MOVE_RUN) < 1.0f);
 }
 
-
 int32 PlayerbotAI::GetGroupSlotIndex(Player* player)
 {
     Group* group = bot->GetGroup();
@@ -2170,9 +2223,6 @@ int32 PlayerbotAI::GetGroupSlotIndex(Player* player)
     }
     return 0;
 }
-
-
-
 
 bool PlayerbotAI::IsTank(Player* player, bool bySpec)
 {
@@ -2341,7 +2391,6 @@ bool PlayerbotAI::IsExplicitMainTank(Player* player)
     return false;
 }
 
-
 uint32 PlayerbotAI::GetGroupTankNum(Player* player)
 {
     Group* group = player->GetGroup();
@@ -2362,7 +2411,6 @@ uint32 PlayerbotAI::GetGroupTankNum(Player* player)
 
     return result;
 }
-
 
 // If true, indexLivingOnly excludes dead group members from the index, meaning living members shift
 // up to fill the gap. Example: if assist tank 0 dies, then assist tank 1 becomes assist tank 0.
@@ -2576,7 +2624,6 @@ std::vector<Player*> PlayerbotAI::GetRealPlayersInGroup()
 
     return members;
 }
-
 
 bool PlayerbotAI::SayToGuild(std::string const& msg)
 {
@@ -3378,6 +3425,15 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget)
     bool failWithDelay = false;
     if (!bot->IsStandState())
     {
+        // Recovery first: a bot that sat down to eat or drink must not be stood up by an unrelated
+        // cast. Standing ends the food/drink aura, so one buff, heal or chant made it hop up, lose
+        // the recovery and sit down again (owner report 2026-11-29). Item casts (the food and drink
+        // themselves) still pass, and combat always wins over resting.
+        bool const seatedForRecovery = !itemTarget && !bot->IsInCombat() && bot->IsSitState() &&
+            (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
+             bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
+        if (seatedForRecovery)
+            return false;
         bot->SetStandState(UNIT_STAND_STATE_STAND);
         failWithDelay = true;
     }
@@ -3656,6 +3712,15 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     bool failWithDelay = false;
     if (!bot->IsStandState())
     {
+        // Recovery first: a bot that sat down to eat or drink must not be stood up by an unrelated
+        // cast. Standing ends the food/drink aura, so one buff, heal or chant made it hop up, lose
+        // the recovery and sit down again (owner report 2026-11-29). Item casts (the food and drink
+        // themselves) still pass, and combat always wins over resting.
+        bool const seatedForRecovery = !itemTarget && !bot->IsInCombat() && bot->IsSitState() &&
+            (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
+             bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
+        if (seatedForRecovery)
+            return false;
         bot->SetStandState(UNIT_STAND_STATE_STAND);
         failWithDelay = true;
     }
@@ -3967,14 +4032,12 @@ bool PlayerbotAI::IsInVehicle(bool canControl, bool canCast, bool canAttack, boo
     return false;
 }
 
-
 void PlayerbotAI::RemoveAura(std::string const name)
 {
     uint32 spellid = aiObjectContext->GetValue<uint32>("spell id", name)->Get();
     if (spellid && bot->HasAura(spellid))
         bot->RemoveAurasDueToSpell(spellid);
 }
-
 
 bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string const spell)
 {
@@ -5792,7 +5855,6 @@ bool PlayerbotAI::IsInRealGuild()
 
 void PlayerbotAI::QueueChatResponse(const ChatQueuedReply chatReply) { chatReplies.push_back(std::move(chatReply)); }
 
-
 // A custom CanEquipItem (remove AutoUnequipOffhand in FindEquipSlot to prevent unequip on `item usage` calculation)
 InventoryResult PlayerbotAI::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading) const
 {
@@ -6242,8 +6304,6 @@ bool PlayerbotAI::StarterLevelDistanceCheck(Player* player, WorldLocation const&
     return dis <= bound;
 }
 
-
-
 std::set<uint32> PlayerbotAI::GetAllCurrentQuestIds()
 {
     std::set<uint32> result;
@@ -6261,7 +6321,6 @@ std::set<uint32> PlayerbotAI::GetAllCurrentQuestIds()
 
     return result;
 }
-
 
 void PlayerbotAI::RecordQuestAccepted(uint32 questId)
 {

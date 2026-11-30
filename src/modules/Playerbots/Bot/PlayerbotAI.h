@@ -416,6 +416,13 @@ public:
     // call receives the bot resolved by guid, so it must capture guids and values, not object
     // pointers; its effects are not visible when RunOnWorldThread returns.
     void RunOnWorldThread(std::string name, std::function<void(Player*)> call);
+
+    // Last spec seen by the per-tick guard in UpdateAIInternal: a spec change that bypasses
+    // ChangeTalentsAction (owner talent code, factory build, console command) must still rebuild
+    // the strategy set, which is chosen by spec.
+    uint32 _lastEffectiveSpecId = 0;
+    uint32 _lastSpecCheckMs = 0;
+    bool _specStrategyRefreshPending = false;
     void ChangeEngine(BotState type);
     void ChangeEngineOnCombat();
     void ChangeEngineOnNonCombat();
