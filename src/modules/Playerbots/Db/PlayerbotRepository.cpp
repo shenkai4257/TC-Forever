@@ -8,42 +8,84 @@
 #include "DatabaseEnv.h"
 #include "StringFormat.h"
 #include "AiObjectContext.h"
+#include "ClassicSpec.h"
+#include <cstdlib>
 
 void PlayerbotRepository::Load(PlayerbotAI* botAI)
 {
     ObjectGuid::LowType guid = botAI->GetBot()->GetGUID().GetCounter();
 
-    if (QueryResult result = CharacterDatabase.PQuery("SELECT `key`,`value` FROM `playerbots_db_store` WHERE `guid` = {}", guid))
+    QueryResult result = CharacterDatabase.PQuery("SELECT `key`,`value` FROM `playerbots_db_store` WHERE `guid` = {}", guid);
+    if (!result)
+        return;
+
+    std::vector<std::string> values;
+    std::string combatStrategies;
+    std::string nonCombatStrategies;
+    std::string deadStrategies;
+    std::string storedSpec;
+
+    do
     {
-        std::vector<std::string> values;
-        do
-        {
-            Field* fields = result->Fetch();
-            std::string const key = PlayerbotFieldGet<std::string>(fields[0]);
-            std::string const value = PlayerbotFieldGet<std::string>(fields[1]);
+        Field* fields = result->Fetch();
+        std::string const key = PlayerbotFieldGet<std::string>(fields[0]);
+        std::string const value = PlayerbotFieldGet<std::string>(fields[1]);
 
-            if (key == "value")
-                values.push_back(value);
-            else if (key == "co")
-            {
-                botAI->ClearStrategies(BOT_STATE_COMBAT);
-                botAI->ChangeStrategy("+chat", BOT_STATE_COMBAT);
-                botAI->ChangeStrategy(value, BOT_STATE_COMBAT);
-            }
-            else if (key == "nc")
-            {
-                botAI->ClearStrategies(BOT_STATE_NON_COMBAT);
-                botAI->ChangeStrategy("+chat", BOT_STATE_NON_COMBAT);
-                botAI->ChangeStrategy(value, BOT_STATE_NON_COMBAT);
-            }
-            else if (key == "dead")
-                botAI->ChangeStrategy(value, BOT_STATE_DEAD);
-        } while (result->NextRow());
+        if (key == "value")
+            values.push_back(value);
+        else if (key == "co")
+            combatStrategies = value;
+        else if (key == "nc")
+            nonCombatStrategies = value;
+        else if (key == "dead")
+            deadStrategies = value;
+        else if (key == "spec")
+            storedSpec = value;
+    } while (result->NextRow());
 
-        botAI->GetAiObjectContext()->GetUntypedValue("outfit list");
-
-        botAI->GetAiObjectContext()->Load(values);
+    // A saved strategy string belongs to the spec the bot played when it was saved: the rotation is
+    // chosen by spec (prot/arms/fury, affli/demo/destro, cat/bear/resto ...). After a respec, applying
+    // the old snapshot would put the old rotation back over the spec-based defaults, so ignore it.
+    // Rows saved before this key existed have no spec and keep the old behaviour.
+    bool specMatches = true;
+    if (!storedSpec.empty())
+    {
+        uint32 const stored = uint32(std::strtoul(storedSpec.c_str(), nullptr, 10));
+        // The pinned spec lives in memory only: a restart drops it, and a low-level bot without
+        // talents then falls back to the inferred class build, which differs from the spec the
+        // rotation was saved for (37 of 200 bots logged a false respec on the first login after a
+        // restart). Pin the saved spec back before comparing, unless the bot already has a pin
+        // (an owner respec or the factory set one), so only a real respec is reported.
+        if (stored && !Playerbot::Classic::GetSpecOverride(botAI->GetBot()->GetGUID()))
+            Playerbot::Classic::SetSpecOverride(botAI->GetBot(), stored);
+        uint32 const current = Playerbot::Classic::EffectiveSpecId(botAI->GetBot());
+        specMatches = current == 0 || stored == current;
+        if (!specMatches)
+            TC_LOG_INFO("playerbots", "PlayerbotRepository: {} played spec {} when its strategies were saved, now spec {}; ignoring the saved rotation",
+                        botAI->GetBot()->GetName(), stored, current);
     }
+
+    if (specMatches)
+    {
+        if (!combatStrategies.empty())
+        {
+            botAI->ClearStrategies(BOT_STATE_COMBAT);
+            botAI->ChangeStrategy("+chat", BOT_STATE_COMBAT);
+            botAI->ChangeStrategy(combatStrategies, BOT_STATE_COMBAT);
+        }
+        if (!nonCombatStrategies.empty())
+        {
+            botAI->ClearStrategies(BOT_STATE_NON_COMBAT);
+            botAI->ChangeStrategy("+chat", BOT_STATE_NON_COMBAT);
+            botAI->ChangeStrategy(nonCombatStrategies, BOT_STATE_NON_COMBAT);
+        }
+        if (!deadStrategies.empty())
+            botAI->ChangeStrategy(deadStrategies, BOT_STATE_DEAD);
+    }
+
+    botAI->GetAiObjectContext()->GetUntypedValue("outfit list");
+
+    botAI->GetAiObjectContext()->Load(values);
 }
 
 void PlayerbotRepository::Save(PlayerbotAI* botAI)
@@ -63,6 +105,9 @@ void PlayerbotRepository::Save(PlayerbotAI* botAI)
     SaveValue(trans, guid, "co", FormatStrategies("co", botAI->GetStrategies(BOT_STATE_COMBAT)));
     SaveValue(trans, guid, "nc", FormatStrategies("nc", botAI->GetStrategies(BOT_STATE_NON_COMBAT)));
     SaveValue(trans, guid, "dead", FormatStrategies("dead", botAI->GetStrategies(BOT_STATE_DEAD)));
+    // Which spec the saved rotation belongs to; Load refuses a snapshot saved for another spec.
+    SaveValue(trans, guid, "spec",
+              std::to_string(Playerbot::Classic::EffectiveSpecId(botAI->GetBot())));
 
     CharacterDatabase.DirectCommitTransaction(trans);
 }
