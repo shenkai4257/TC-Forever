@@ -308,7 +308,7 @@ int RunQuery(dtNavMesh* navMesh, dtNavMeshQuery* query,
         endTC[0], endTC[1], endTC[2],
         endFar ? " [WIDE SEARCH]" : "");
 
-    constexpr int MAX_PATH_LENGTH = 74; // mirror PathGenerator.h
+    constexpr int MAX_PATH_LENGTH = 512; // mirror PathGenerator.h (MAX_PATH_LENGTH; bots use 512)
     dtPolyRef pathPolys[MAX_PATH_LENGTH] = { 0 };
     int polyCount = 0;
     s = query->findPath(startRef, endRef, startClosest, endClosest, &filter,

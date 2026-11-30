@@ -336,14 +336,14 @@ namespace MMAP
                     g_mmapGenTuning.textureRoadsIgnoredSeen.store(true, std::memory_order_relaxed);
                 }
 
-                rcRasterizeTriangles(&m_rcContext, tVerts, tVertCount, tTris, triFlags.get(), tTriCount, *tile.solid, config.walkableClimb);
+                rcRasterizeTriangles(&m_rcContext, tVerts, tVertCount, tTris, triFlags.get(), tTriCount, *tile.solid, g_mmapGenTuning.flagMergeThr >= 0 ? g_mmapGenTuning.flagMergeThr : config.walkableClimb);
 
                 rcFilterLowHangingWalkableObstacles(&m_rcContext, config.walkableClimb, *tile.solid);
                 rcFilterLedgeSpans(&m_rcContext, tileCfg.walkableHeight, tileCfg.walkableClimb, *tile.solid);
                 rcFilterWalkableLowHeightSpans(&m_rcContext, tileCfg.walkableHeight, *tile.solid);
 
                 // add liquid triangles
-                rcRasterizeTriangles(&m_rcContext, lVerts, lVertCount, lTris, lTriFlags, lTriCount, *tile.solid, config.walkableClimb);
+                rcRasterizeTriangles(&m_rcContext, lVerts, lVertCount, lTris, lTriFlags, lTriCount, *tile.solid, g_mmapGenTuning.flagMergeThr >= 0 ? g_mmapGenTuning.flagMergeThr : config.walkableClimb);
 
                 // compact heightfield spans
                 tile.chf = rcAllocCompactHeightfield();
@@ -1106,10 +1106,14 @@ namespace MMAP
         config.walkableSlopeAngle = m_maxWalkableAngle.value_or(55.0f);
         config.walkableSlopeAngleNotSteep = m_maxWalkableAngleNotSteep.value_or(55.0f);
         config.tileSize = tileConfig.VERTEX_PER_TILE;
-        config.walkableRadius = m_bigBaseUnit ? 1 : 2;
+        // --walkableRadius 覆盖; 原来硬编码使 CLI 成为静默空操作(2026-11-30)
+        config.walkableRadius = g_mmapGenTuning.walkableRadius >= 0
+            ? g_mmapGenTuning.walkableRadius : (m_bigBaseUnit ? 1 : 2);
         config.borderSize = config.walkableRadius + 3;
         config.maxEdgeLen = tileConfig.VERTEX_PER_TILE + 1;        // anything bigger than tileSize
-        config.walkableHeight = m_bigBaseUnit ? 3 : 6;
+        // --walkableHeight 覆盖(体素数); 原来硬编码(2026-11-30)
+        config.walkableHeight = g_mmapGenTuning.walkableHeight >= 0
+            ? g_mmapGenTuning.walkableHeight : (m_bigBaseUnit ? 3 : 6);
         // Walkable climb — vertical step a navmesh agent can ascend in
         // one voxel column. Recast.h: "value >= 4|8 allows npcs to walk
         // over all fences". Bumped 2026-05-21 from 6 → 10 (1.6y → 2.67y)

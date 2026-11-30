@@ -250,6 +250,18 @@ bool handleArgs(int argc, char** argv,
             if (!param) return false;
             g_mmapGenTuning.walkableClimb = atoi(param);
         }
+        else if (strcmp(argv[i], "--walkableHeight") == 0)
+        {
+            param = argv[++i];
+            if (!param) return false;
+            g_mmapGenTuning.walkableHeight = atoi(param);
+        }
+        else if (strcmp(argv[i], "--flagMergeThr") == 0)
+        {
+            param = argv[++i];
+            if (!param) return false;
+            g_mmapGenTuning.flagMergeThr = atoi(param);
+        }
         else if (strcmp(argv[i], "--walkableRadius") == 0)
         {
             param = argv[++i];

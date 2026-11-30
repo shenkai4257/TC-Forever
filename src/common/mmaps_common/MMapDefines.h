@@ -133,6 +133,8 @@ struct MmapGenTuning
     float maxSimplificationError = -1.f; // <0 => keep 1.8
     int   maxEdgeLen             = -1;   // <0 => keep VERTEX_PER_TILE+1
     int   walkableClimb          = -1;   // <0 => keep (bigBaseUnit?5:10)
+    int   walkableHeight         = -1;   // <0 => keep (bigBaseUnit?3:6) — 2026-11-30 接通(原硬编码)
+    int   flagMergeThr           = -1;   // <0 => keep walkableClimb; 栅格化重叠合并阈值
     int   walkableRadius         = -1;   // <0 => keep (bigBaseUnit?1:2)
     float cellSize               = -1.f; // <0 => keep BASE_UNIT_DIM (cs == ch)
     float detailSampleDist       = -1.f; // <0 => keep cs*16
