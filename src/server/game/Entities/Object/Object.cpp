@@ -3221,13 +3221,17 @@ float WorldObject::GetMapWaterOrGroundLevel(float x, float y, float z, float* gr
         return true;
     }();
 
-    return GetMap()->GetWaterOrGroundLevel(GetPhaseShift(), x, y, z, ground, swimming, GetCollisionHeight());
+    return GetMap()->GetWaterOrGroundLevel(GetPhaseShift(), x, y, z, ground, swimming,
+        std::max(GetCollisionHeight(), Z_OFFSET_FIND_HEIGHT));
 }
 
 float WorldObject::GetMapHeight(float x, float y, float z, bool vmap/* = true*/, float distanceToSearch/* = DEFAULT_HEIGHT_SEARCH*/) const
 {
+    // AC 3.3.5 probes from z + max(collision height, Z_OFFSET_FIND_HEIGHT); 12.x used the 0.5 y
+    // offset alone, which starts the probe inside/below tall units and picks the floor of the
+    // level below on stairs and multi-floor WMO (bots dropped under bridges and floors).
     if (z != MAX_HEIGHT)
-        z += Z_OFFSET_FIND_HEIGHT;
+        z += std::max(GetCollisionHeight(), Z_OFFSET_FIND_HEIGHT);
 
     return GetMap()->GetHeight(GetPhaseShift(), x, y, z, vmap, distanceToSearch);
 }

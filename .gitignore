@@ -59,6 +59,7 @@ phase7a-compile-log.txt
 /src/tools/world_editor/docs/
 
 # Per-machine context (paths, local DB names, owner workflow)
+/AGENTS.md
 
 # WoW Forever deployment folders (the PC keeps them next to the clone; never commit them)
 /server/
