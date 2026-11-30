@@ -196,9 +196,8 @@ void BalanceDruidStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("insect swarm", { NextAction("insect swarm", 18.0f) }));
     triggers.push_back(new TriggerNode("moonfire", { NextAction("moonfire", 17.5f) }));
 
-    // Eclipse procs
-    triggers.push_back(new TriggerNode("eclipse (solar)", { NextAction("wrath", 20.0f) }));
-    triggers.push_back(new TriggerNode("eclipse (lunar)", { NextAction("starfire", 20.0f) }));
+    // 1.60 has no Eclipse mechanic (it is a WotLK proc): the classic balance rotation is the
+    // Moonfire/Insect Swarm DoTs plus Starfire and Wrath, which the default actions below cover.
 
     // Utility/Defensive
     triggers.push_back(new TriggerNode("medium mana", { NextAction("innervate", 29.0f) }));

@@ -97,11 +97,8 @@ void DruidBoostStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     Player* bot = botAI->GetBot();
     int tab = AiFactory::GetPlayerSpecTab(bot);
 
-    if (tab == DRUID_TAB_BALANCE)
-    {
-        triggers.push_back(new TriggerNode("force of nature", { NextAction("force of nature", 29.0f) }));
-        triggers.push_back(new TriggerNode("new pet", { NextAction("set pet stance", 60.0f) }));
-    }
+    // 1.60 has no Force of Nature (WotLK talent); nothing to boost for the balance druid here.
+
 
     if (tab == DRUID_TAB_FERAL)
     {
@@ -116,8 +113,7 @@ void DruidCcStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
     if (tab == DRUID_TAB_BALANCE || tab == DRUID_TAB_RESTORATION)
     {
-        triggers.push_back(new TriggerNode(
-            "cyclone", { NextAction("cyclone on cc", 42.0f) }));
+        // 1.60 has no Cyclone (TBC); Hibernate and Entangling Roots are the classic caster CC.
         triggers.push_back(new TriggerNode(
             "hibernate", { NextAction("hibernate on cc", 41.0f) }));
         triggers.push_back(new TriggerNode(
@@ -165,10 +161,9 @@ void DruidAoeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
     if (tab == DRUID_TAB_BALANCE)
     {
+        // 1.60 balance AoE is Hurricane; Starfall and Typhoon are WotLK spells.
         triggers.push_back(new TriggerNode("hurricane channel check", { NextAction("cancel channel", 22.0f) }));
-        triggers.push_back(new TriggerNode("starfall", { NextAction("starfall", 28.5f) }));
         triggers.push_back(new TriggerNode("medium aoe", { NextAction("hurricane", 23.0f) }));
-        triggers.push_back(new TriggerNode("enemy within melee", { NextAction("typhoon", 40.0f) }));
         triggers.push_back(new TriggerNode("insect swarm on attacker", { NextAction("insect swarm on attacker", 5.2f) }));
         triggers.push_back(new TriggerNode("moonfire on attacker", { NextAction("moonfire on attacker", 5.1f) }));
     }
