@@ -461,7 +461,14 @@ float CheckMountStateAction::CalculateMountDistance() const
 
 bool CheckMountStateAction::ShouldFollowMasterMountState(Player* master, bool noAttackers, bool shouldMount) const
 {
-    bool isMasterMounted = master->IsMounted() || masterInShapeshiftForm == FORM_TRAVEL_FORM;
+    // Trigger while the MASTER IS CASTING the mount spell, not only once the aura landed
+    // (owner request 2026-11-30; AC parity by intent): the bot starts its own cast inside
+    // the same read window, so the whole group mounts up together. The mounted aura check
+    // keeps covering instant mounts after the cast completes.
+    Spell* casting = master->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    bool masterMounting = casting && casting->GetSpellInfo() &&
+        casting->GetSpellInfo()->HasAura(SPELL_AURA_MOUNTED);
+    bool isMasterMounted = master->IsMounted() || masterInShapeshiftForm == FORM_TRAVEL_FORM || masterMounting;
     bool isBotMountedOrForm = bot->IsMounted() || botInShapeshiftForm == FORM_TRAVEL_FORM;
     return isMasterMounted && !isBotMountedOrForm && noAttackers &&
         shouldMount && !bot->IsInCombat() && botAI->GetState() != BOT_STATE_COMBAT;
