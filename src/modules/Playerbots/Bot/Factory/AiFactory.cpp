@@ -80,7 +80,7 @@ uint8 AiFactory::GetPlayerSpecTab(Player* bot)
             case CLASS_PALADIN:
                 return spec == 65 ? uint8(PALADIN_TAB_HOLY) : spec == 66 ? uint8(PALADIN_TAB_PROTECTION) : uint8(PALADIN_TAB_RETRIBUTION);
             case CLASS_WARLOCK:
-                return spec == 262 ? uint8(WARLOCK_TAB_AFFLICTION) : spec == 263 ? uint8(WARLOCK_TAB_DEMONOLOGY) : uint8(WARLOCK_TAB_DESTRUCTION);
+                return spec == 265 ? uint8(WARLOCK_TAB_AFFLICTION) : spec == 266 ? uint8(WARLOCK_TAB_DEMONOLOGY) : uint8(WARLOCK_TAB_DESTRUCTION);
             case CLASS_WARRIOR:
                 return spec == 71 ? uint8(WARRIOR_TAB_ARMS) : spec == 72 ? uint8(WARRIOR_TAB_FURY) : uint8(WARRIOR_TAB_PROTECTION);
             case CLASS_HUNTER:
@@ -88,7 +88,9 @@ uint8 AiFactory::GetPlayerSpecTab(Player* bot)
             case CLASS_SHAMAN:
                 return spec == 262 ? uint8(SHAMAN_TAB_ELEMENTAL) : spec == 263 ? uint8(SHAMAN_TAB_ENHANCEMENT) : uint8(SHAMAN_TAB_RESTORATION);
             case CLASS_DRUID:
-                return spec == 102 ? uint8(DRUID_TAB_BALANCE) : uint8(DRUID_TAB_RESTORATION);  // 103 feral
+                return spec == 102 ? uint8(DRUID_TAB_BALANCE)
+                     : (spec == 103 || spec == 104) ? uint8(DRUID_TAB_FERAL)
+                     : uint8(DRUID_TAB_RESTORATION);
             case CLASS_ROGUE:
                 return spec == 259 ? uint8(ROGUE_TAB_ASSASSINATION) : spec == 260 ? uint8(ROGUE_TAB_COMBAT) : uint8(ROGUE_TAB_SUBTLETY);
             default:

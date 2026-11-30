@@ -56,6 +56,7 @@ public:
     static std::list<uint32> classQuestIds;
     void ClearEverything();
     void InitSkills();
+    void InitProficiencySkills();
     // The bot's riding tier for its level, from the 1.60 rules (Apprentice 75 at 40, Journeyman 150
     // at 60, nothing below). Writing skill 762 goes through Player::AddSpell's learn-skill branch for
     // the skill line's own spells, which rewrites it from the 3.3.5 skill_tiers table, so the tier is

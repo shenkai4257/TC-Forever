@@ -214,6 +214,11 @@ TalentsApplyResult ApplyTalentCode(Player* bot, std::string const& code)
     if (!bot)
         return TalentsApplyResult::Other;
 
+    // Mid-combat respec is jarring and rewrites the spell book under a running rotation; keep the
+    // same gate as the spec path (V2 does too), the command can be repeated after the fight.
+    if (bot->IsInCombat())
+        return TalentsApplyResult::Locked;
+
     UF::TraitConfig const* active = bot->GetTraitConfig(bot->m_activePlayerData->ActiveCombatTraitConfigID);
     if (!active)
         return TalentsApplyResult::NotKnown;
@@ -275,7 +280,12 @@ TalentsApplyResult ApplyClassicTalents(Player* bot, bool force /*= false*/)
         // and the bot is walked once; a pick the class trees have no node for cannot be held and does not count against the bot.
         // A level that went down leaves more ranks held than the new level pays for, and ">=" alone read that as "holds the build" and left
         // the old spend in place: the upper bound is the points the level pays for plus what Talented adds below level 10.
-        bool holdsBuild = held > 0 && int32(held) >= points && int32(held) <= points + extraTalented;
+        // Below level 10 the level pays for no talent point (only the Legacy Talented perk may add
+        // some), and the core's login check accepts a very different set of entries than this
+        // shortcut can prove: a bot that went down in level kept 1-3 entries here, passed this test
+        // and was not walked, and the login check reset its config every time. Never take the
+        // shortcut there: walk (the per-bot cache in s_walked keeps it from running twice).
+        bool holdsBuild = points > 0 && held > 0 && int32(held) >= points && int32(held) <= points + extraTalented;
         // A bot walked before the row rule (TalentRowsOpen) may hold talents in rows its tab has not opened: walked once more.
         if (holdsBuild && !TalentRowsOpen(bot, active->Entries))
             holdsBuild = false;

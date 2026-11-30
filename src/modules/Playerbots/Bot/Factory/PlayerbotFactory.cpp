@@ -1583,6 +1583,8 @@ uint32 PlayerbotFactory::InitTalentsTree(bool increment, bool /*use_template*/, 
     // at creation and must place ranks now (the walk itself stays budget-bounded).
     namespace Classic = ::Playerbot::Classic;
 
+    uint8 const tabBefore = AiFactory::GetPlayerSpecTab(bot);
+
     // The specs the class has a build for (Forever keeps three classic tabs per class).
     std::vector<uint32> specs;
     for (Classic::TalentBuild const& build : Classic::GetTalentBuilds())
@@ -1615,6 +1617,16 @@ uint32 PlayerbotFactory::InitTalentsTree(bool increment, bool /*use_template*/, 
         }
 
     (void)Classic::ApplyClassicTalents(bot, /*force*/ true);
+
+    // Applying talents can change the spec the bot plays, and every combat/non-combat strategy is
+    // picked by spec (AiFactory::AddDefaultCombatStrategies switches on GetPlayerSpecTab). Rebuild
+    // the engines when the tab moved, otherwise a re-specced bot keeps the old rotation: the
+    // factory is the common entry of creation (Randomize), Refresh, level-up auto talents, trainer
+    // maintenance and the login top-up in PlayerbotMgr.
+    if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+        if (AiFactory::GetPlayerSpecTab(bot) != tabBefore)
+            botAI->ResetStrategies();
+
     return specIndex;
 }
 
@@ -1735,69 +1747,21 @@ void PlayerbotFactory::AddItemStats(uint32 mod, uint8& sp, uint8& ap, uint8& tan
 
 bool PlayerbotFactory::CanEquipWeapon(ItemTemplate const* proto)
 {
-    switch (bot->GetClass())
-    {
-        case CLASS_PRIEST:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER)
-                return false;
-            break;
-        case CLASS_MAGE:
-        case CLASS_WARLOCK:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD)
-                return false;
-            break;
-        case CLASS_WARRIOR:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_POLEARM && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD2 &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_GUN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_FIST_WEAPON &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF)
-                return false;
-            break;
-        case CLASS_PALADIN:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_POLEARM &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE2 &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD)
-                return false;
-            break;
-        case CLASS_SHAMAN:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_FIST_WEAPON && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF)
-                return false;
-            break;
-        case CLASS_DRUID:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_POLEARM)
-                return false;
-            break;
-        case CLASS_HUNTER:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD2 && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_FIST_WEAPON && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_GUN &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_POLEARM)
-                return false;
-            break;
-        case CLASS_ROGUE:
-            if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_FIST_WEAPON && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_GUN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN &&
-                proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE)
-                return false;
-            break;
-    }
+    if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON)
+        return false;
 
-    return true;
+    uint32 const skill = proto->GetSkill();
+    if (!skill)
+        return false;
+
+    // The client's SkillRaceClassInfo is the authority on which race/class may wield the weapon
+    // (1.60 weapon masters teach these skills). A bot never visits one, so InitProficiencySkills()
+    // learns the skill; require it here too, otherwise an unfitting weapon ends up in the slot and
+    // _LoadInventory mails it back on the next login.
+    if (!sDB2Manager.GetSkillRaceClassInfo(skill, bot->GetRace(), bot->GetClass()))
+        return false;
+
+    return bot->GetSkillValue(skill) > 0;
 }
 
 bool PlayerbotFactory::CanEquipItem(ItemTemplate const* proto)
@@ -2962,113 +2926,33 @@ void PlayerbotFactory::InitRiding()
 
 void PlayerbotFactory::InitSkills()
 {
-    //uint32 maxValue = level * 5; //not used, line marked for removal.
     bot->UpdateSkillsForLevel();
     InitRiding();
+    InitProficiencySkills();
 
-    uint32 skillLevel = bot->GetLevel() < 40 ? 0 : 1;
-    uint32 dualWieldLevel = bot->GetLevel() < 20 ? 0 : 1;
-    SetRandomSkill(SKILL_DEFENSE);
-    SetRandomSkill(SKILL_UNARMED);
+    // Class extras that are not proficiency skills.
     switch (bot->GetClass())
     {
-        case CLASS_DRUID:
-            SetRandomSkill(SKILL_MACES);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_TWO_HANDED_MACES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_POLEARMS);
-            SetRandomSkill(SKILL_FIST_WEAPONS);
-            break;
         case CLASS_WARRIOR:
-            SetRandomSkill(SKILL_SWORDS);
-            SetRandomSkill(SKILL_AXES);
-            SetRandomSkill(SKILL_BOWS);
-            SetRandomSkill(SKILL_GUNS);
-            SetRandomSkill(SKILL_MACES);
-            SetRandomSkill(SKILL_TWO_HANDED_SWORDS);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_TWO_HANDED_MACES);
-            SetRandomSkill(SKILL_TWO_HANDED_AXES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_CROSSBOWS);
-            SetRandomSkill(SKILL_POLEARMS);
-            SetRandomSkill(SKILL_FIST_WEAPONS);
-                        bot->SetSkill(SKILL_DUAL_WIELD, 0, dualWieldLevel, dualWieldLevel);
-            bot->SetSkill(SKILL_PLATE_MAIL, 0, skillLevel, skillLevel);
-            bot->SetCanDualWield(dualWieldLevel);
-            break;
-        case CLASS_PALADIN:
-            SetRandomSkill(SKILL_SWORDS);
-            SetRandomSkill(SKILL_AXES);
-            SetRandomSkill(SKILL_MACES);
-            SetRandomSkill(SKILL_TWO_HANDED_SWORDS);
-            SetRandomSkill(SKILL_TWO_HANDED_MACES);
-            SetRandomSkill(SKILL_TWO_HANDED_AXES);
-            SetRandomSkill(SKILL_POLEARMS);
-            bot->SetSkill(SKILL_PLATE_MAIL, 0, skillLevel, skillLevel);
-            break;
-        case CLASS_PRIEST:
-            SetRandomSkill(SKILL_MACES);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_WANDS);
-            break;
-        case CLASS_SHAMAN:
-            SetRandomSkill(SKILL_AXES);
-            SetRandomSkill(SKILL_MACES);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_TWO_HANDED_MACES);
-            SetRandomSkill(SKILL_TWO_HANDED_AXES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_FIST_WEAPONS);
-            bot->SetSkill(SKILL_MAIL, 0, skillLevel, skillLevel);
-            break;
-        case CLASS_MAGE:
-            SetRandomSkill(SKILL_SWORDS);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_WANDS);
-            break;
-        case CLASS_WARLOCK:
-            SetRandomSkill(SKILL_SWORDS);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_WANDS);
-            break;
         case CLASS_HUNTER:
-            SetRandomSkill(SKILL_SWORDS);
-            SetRandomSkill(SKILL_AXES);
-            SetRandomSkill(SKILL_BOWS);
-            SetRandomSkill(SKILL_GUNS);
-            SetRandomSkill(SKILL_TWO_HANDED_SWORDS);
-            SetRandomSkill(SKILL_STAVES);
-            SetRandomSkill(SKILL_TWO_HANDED_AXES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_CROSSBOWS);
-            SetRandomSkill(SKILL_POLEARMS);
-            SetRandomSkill(SKILL_FIST_WEAPONS);
-                        bot->SetSkill(SKILL_DUAL_WIELD, 0, dualWieldLevel, dualWieldLevel);
-            bot->SetSkill(SKILL_MAIL, 0, skillLevel, skillLevel);
+        {
+            uint32 const dualWieldLevel = bot->GetLevel() < 20 ? 0 : 1;
+            bot->SetSkill(SKILL_DUAL_WIELD, 0, dualWieldLevel, dualWieldLevel);
             bot->SetCanDualWield(dualWieldLevel);
-            // Classic 1.60: Auto Shot (75) is the hunter's ranged white attack. No character_spell row
-            // carries it (a real hunter's spellbook has none either - the client fires it as its own
-            // action), but the bot resolves every action through the spellbook ("spell id" value reads
-            // the PlayerSpellMap) and CanCastSpell refuses a spell the bot does not know, so without
-            // this row CastAutoShotAction never leaves isPossible() and the hunter fires no white shots
-            // between abilities.
-            bot->LearnSpell(75, false);
+            if (bot->GetClass() == CLASS_HUNTER)
+            {
+                // Classic 1.60: Auto Shot (75) is the hunter's ranged white attack. No character_spell row
+                // carries it (a real hunter's spellbook has none either - the client fires it as its own
+                // action), but the bot resolves every action through the spellbook ("spell id" value reads
+                // the PlayerSpellMap) and CanCastSpell refuses a spell the bot does not know, so without
+                // this row CastAutoShotAction never leaves isPossible() and the hunter fires no white shots
+                // between abilities.
+                bot->LearnSpell(75, false);
+            }
             break;
+        }
         case CLASS_ROGUE:
-            SetRandomSkill(SKILL_SWORDS);
-            SetRandomSkill(SKILL_AXES);
-            SetRandomSkill(SKILL_BOWS);
-            SetRandomSkill(SKILL_GUNS);
-            SetRandomSkill(SKILL_MACES);
-            SetRandomSkill(SKILL_DAGGERS);
-            SetRandomSkill(SKILL_CROSSBOWS);
-            SetRandomSkill(SKILL_FIST_WEAPONS);
-                        SetRandomSkill(SKILL_LOCKPICKING);
+            SetRandomSkill(SKILL_LOCKPICKING);
             bot->SetSkill(SKILL_DUAL_WIELD, 0, 1, 1);
             bot->SetCanDualWield(true);
             break;
@@ -3078,20 +2962,85 @@ void PlayerbotFactory::InitSkills()
 
     InitTradeSkills();
     InitInventorySkill();
+}
 
-    // switch (bot->GetClass())
-    // {
-    //     case CLASS_WARRIOR:
-    //     case CLASS_PALADIN:
-    //         bot->SetSkill(SKILL_PLATE_MAIL, 0, skillLevel, skillLevel);
-    //         break;
-    //     case CLASS_SHAMAN:
-    //     case CLASS_HUNTER:
-    //         bot->SetSkill(SKILL_MAIL, 0, skillLevel, skillLevel);
-    //         break;
-    //     default:
-    //         break;
-    // }
+void PlayerbotFactory::InitProficiencySkills()
+{
+    uint16 const cap = uint16(std::min<uint32>(uint32(level) * 5, 300));
+
+    // Weapons: a command-levelled bot never visits a weapon master, so it has to be given the
+    // proficiencies itself (a level 60 warrior could otherwise not wield the two-handed mace it was
+    // handed: EQUIP_ERR_PROFICIENCY_NEEDED, and _LoadInventory sends the item back by mail). The
+    // list is the one V2's learn_weapon_skills_free() raises; the race/class fit comes from the
+    // client's SkillRaceClassInfo, the rank is the level's cap (five per level).
+    static constexpr std::array<uint16, 17> kCombatSkills =
+    {
+        SKILL_SWORDS, SKILL_TWO_HANDED_SWORDS, SKILL_AXES, SKILL_TWO_HANDED_AXES, SKILL_MACES,
+        SKILL_TWO_HANDED_MACES, SKILL_POLEARMS, SKILL_STAVES, SKILL_DAGGERS, SKILL_FIST_WEAPONS,
+        SKILL_BOWS, SKILL_GUNS, SKILL_CROSSBOWS, 176 /*Thrown, no 12.x enum*/, SKILL_WANDS,
+        SKILL_UNARMED, SKILL_DEFENSE
+    };
+    for (uint16 skill : kCombatSkills)
+    {
+        if (!bot->HasSkill(skill))
+        {
+            SkillRaceClassInfoEntry const* rcInfo =
+                sDB2Manager.GetSkillRaceClassInfo(skill, bot->GetRace(), bot->GetClass());
+            if (!rcInfo)
+                continue;
+            bot->LearnDefaultSkill(rcInfo);
+            if (!bot->HasSkill(skill))
+                continue;
+        }
+        bot->SetSkill(skill, bot->GetSkillStep(skill), cap, cap);
+    }
+
+    // Armor and shield proficiency. 1.60 opens the next armor tier at level 40 (the trainers teach
+    // Mail 8737 and Plate Mail 750 at 40), so below 40 a warrior or paladin wears mail, a hunter or
+    // shaman leather. Only tiers the class can wear at this level get a skill row: the item filters
+    // read HasSkill(), and a zero rank let sub-40 bots be dressed in plate that was then mailed back
+    // on the next login.
+    auto const learnArmor = [this, cap](uint16 skill)
+    {
+        if (!bot->HasSkill(skill))
+        {
+            SkillRaceClassInfoEntry const* rcInfo =
+                sDB2Manager.GetSkillRaceClassInfo(skill, bot->GetRace(), bot->GetClass());
+            if (rcInfo)
+                bot->LearnDefaultSkill(rcInfo);
+        }
+        bot->SetSkill(skill, bot->GetSkillStep(skill), cap, cap);
+    };
+
+    switch (bot->GetClass())
+    {
+        case CLASS_WARRIOR:
+        case CLASS_PALADIN:
+            learnArmor(SKILL_CLOTH);
+            learnArmor(SKILL_LEATHER);
+            learnArmor(SKILL_MAIL);
+            learnArmor(SKILL_SHIELD);
+            if (bot->GetLevel() >= 40)
+                learnArmor(SKILL_PLATE_MAIL);
+            break;
+        case CLASS_HUNTER:
+        case CLASS_SHAMAN:
+            learnArmor(SKILL_CLOTH);
+            learnArmor(SKILL_LEATHER);
+            if (bot->GetClass() == CLASS_SHAMAN)
+                learnArmor(SKILL_SHIELD);
+            if (bot->GetLevel() >= 40)
+                learnArmor(SKILL_MAIL);
+            break;
+        case CLASS_ROGUE:
+        case CLASS_DRUID:
+            learnArmor(SKILL_CLOTH);
+            learnArmor(SKILL_LEATHER);
+            break;
+        default: // priest, mage, warlock
+            learnArmor(SKILL_CLOTH);
+            break;
+    }
 }
 
 void PlayerbotFactory::SetRandomSkill(uint16 id)

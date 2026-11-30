@@ -125,50 +125,53 @@ ChatHelper::ChatHelper(PlayerbotAI* botAI) : PlayerbotAIAware(botAI)
     chats["whisper"] = CHAT_MSG_WHISPER;
     chats["w"] = CHAT_MSG_WHISPER;
 
+    // The spec (talent tree) names are Chinese like the ones ChangeTalentsAction replies with:
+    // the owner reads the who reply and the chat placeholders, and the English tree names told
+    // little. One name per tree, so the druid cat and bear builds share "野性战斗".
     classes[CLASS_DRUID] = "druid";
-    specs[CLASS_DRUID][0] = "balance";
-    specs[CLASS_DRUID][1] = "feral combat";
-    specs[CLASS_DRUID][2] = "restoration";
+    specs[CLASS_DRUID][0] = "平衡";
+    specs[CLASS_DRUID][1] = "野性战斗";
+    specs[CLASS_DRUID][2] = "恢复";
 
     classes[CLASS_HUNTER] = "hunter";
-    specs[CLASS_HUNTER][0] = "beast mastery";
-    specs[CLASS_HUNTER][1] = "marksmanship";
-    specs[CLASS_HUNTER][2] = "survival";
+    specs[CLASS_HUNTER][0] = "兽王";
+    specs[CLASS_HUNTER][1] = "射击";
+    specs[CLASS_HUNTER][2] = "生存";
 
     classes[CLASS_MAGE] = "mage";
-    specs[CLASS_MAGE][0] = "arcane";
-    specs[CLASS_MAGE][1] = "fire";
-    specs[CLASS_MAGE][2] = "frost";
+    specs[CLASS_MAGE][0] = "奥术";
+    specs[CLASS_MAGE][1] = "火焰";
+    specs[CLASS_MAGE][2] = "冰霜";
 
     classes[CLASS_PALADIN] = "paladin";
-    specs[CLASS_PALADIN][0] = "holy";
-    specs[CLASS_PALADIN][1] = "protection";
-    specs[CLASS_PALADIN][2] = "retribution";
+    specs[CLASS_PALADIN][0] = "神圣";
+    specs[CLASS_PALADIN][1] = "防护";
+    specs[CLASS_PALADIN][2] = "惩戒";
 
     classes[CLASS_PRIEST] = "priest";
-    specs[CLASS_PRIEST][0] = "discipline";
-    specs[CLASS_PRIEST][1] = "holy";
-    specs[CLASS_PRIEST][2] = "shadow";
+    specs[CLASS_PRIEST][0] = "戒律";
+    specs[CLASS_PRIEST][1] = "神圣";
+    specs[CLASS_PRIEST][2] = "暗影";
 
     classes[CLASS_ROGUE] = "rogue";
-    specs[CLASS_ROGUE][0] = "assassination";
-    specs[CLASS_ROGUE][1] = "combat";
-    specs[CLASS_ROGUE][2] = "subtlety";
+    specs[CLASS_ROGUE][0] = "刺杀";
+    specs[CLASS_ROGUE][1] = "战斗";
+    specs[CLASS_ROGUE][2] = "敏锐";
 
     classes[CLASS_SHAMAN] = "shaman";
-    specs[CLASS_SHAMAN][0] = "elemental";
-    specs[CLASS_SHAMAN][1] = "enhancement";
-    specs[CLASS_SHAMAN][2] = "restoration";
+    specs[CLASS_SHAMAN][0] = "元素";
+    specs[CLASS_SHAMAN][1] = "增强";
+    specs[CLASS_SHAMAN][2] = "恢复";
 
     classes[CLASS_WARLOCK] = "warlock";
-    specs[CLASS_WARLOCK][0] = "affliction";
-    specs[CLASS_WARLOCK][1] = "demonology";
-    specs[CLASS_WARLOCK][2] = "destruction";
+    specs[CLASS_WARLOCK][0] = "痛苦";
+    specs[CLASS_WARLOCK][1] = "恶魔学识";
+    specs[CLASS_WARLOCK][2] = "毁灭";
 
     classes[CLASS_WARRIOR] = "warrior";
-    specs[CLASS_WARRIOR][0] = "arms";
-    specs[CLASS_WARRIOR][1] = "fury";
-    specs[CLASS_WARRIOR][2] = "protection";
+    specs[CLASS_WARRIOR][0] = "武器";
+    specs[CLASS_WARRIOR][1] = "狂暴";
+    specs[CLASS_WARRIOR][2] = "防护";
 
     races[RACE_DWARF] = "Dwarf";
     races[RACE_GNOME] = "Gnome";
