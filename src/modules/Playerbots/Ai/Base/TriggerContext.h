@@ -96,6 +96,8 @@ public:
         creators["has aggro"] = &TriggerContext::HasAggro;
 
         creators["light aoe"] = &TriggerContext::LightAoe;
+        creators["near vendor with grays"] = &TriggerContext::near_vendor_with_grays;
+        creators["bag nearly full"] = &TriggerContext::bag_nearly_full;
         creators["medium aoe"] = &TriggerContext::MediumAoe;
         creators["high aoe"] = &TriggerContext::HighAoe;
 
@@ -279,6 +281,8 @@ private:
     static Trigger* no_drink(PlayerbotAI* botAI) { return new NoDrinkTrigger(botAI); }
     static Trigger* no_food(PlayerbotAI* botAI) { return new NoFoodTrigger(botAI); }
     static Trigger* LightAoe(PlayerbotAI* botAI) { return new LightAoeTrigger(botAI); }
+    static Trigger* near_vendor_with_grays(PlayerbotAI* botAI) { return new NearVendorWithGraysTrigger(botAI); }
+    static Trigger* bag_nearly_full(PlayerbotAI* botAI) { return new BagNearlyFullTrigger(botAI); }
     static Trigger* MediumAoe(PlayerbotAI* botAI) { return new MediumAoeTrigger(botAI); }
     static Trigger* HighAoe(PlayerbotAI* botAI) { return new HighAoeTrigger(botAI); }
     static Trigger* healer_should_attack(PlayerbotAI* botAI) { return new HealerShouldAttackTrigger(botAI); }

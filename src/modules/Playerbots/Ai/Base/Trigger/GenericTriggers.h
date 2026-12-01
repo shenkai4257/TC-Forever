@@ -984,4 +984,40 @@ public:
     bool IsActive() override;
 };
 
+// Bag hygiene triggers (2026-12-01): bots loot everything and nothing ever cleaned the bags -
+// gray items only left on the owner's "sell gray" command. See SellGraysAutoAction /
+// DropGraysWhenFullAction in SellAction.h. Fired rarely (check interval in the strategy hookup).
+class NearVendorWithGraysTrigger : public Trigger
+{
+public:
+    NearVendorWithGraysTrigger(PlayerbotAI* botAI) : Trigger(botAI, "near vendor with grays", 5 * IN_MILLISECONDS) {}
+
+    bool IsActive() override
+    {
+        if (bot->IsInCombat() || !bot->IsAlive())
+            return false;
+
+        GuidVector const& npcs = context->GetValue<GuidVector>("nearest npcs")->Get();
+        for (ObjectGuid const guid : npcs)
+            if (bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_VENDOR, UNIT_NPC_FLAG_2_NONE))
+                return true;
+
+        return false;
+    }
+};
+
+class BagNearlyFullTrigger : public Trigger
+{
+public:
+    BagNearlyFullTrigger(PlayerbotAI* botAI) : Trigger(botAI, "bag nearly full", 5 * IN_MILLISECONDS) {}
+
+    bool IsActive() override
+    {
+        if (bot->IsInCombat() || !bot->IsAlive())
+            return false;
+
+        return context->GetValue<uint8>("bag space")->Get() > 90;
+    }
+};
+
 #endif

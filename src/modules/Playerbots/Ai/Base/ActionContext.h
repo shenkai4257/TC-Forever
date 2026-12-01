@@ -8,6 +8,7 @@
 #define PLAYERBOTS_ACTIONCONTEXT_H
 
 #include "AddLootAction.h"
+#include "SellAction.h"
 #include "AttackAction.h"
 #include "AutoMaintenanceOnLevelupAction.h"
 #include "BotStateActions.h"
@@ -85,6 +86,8 @@ public:
         creators["move random"] = &ActionContext::move_random;
         creators["attack"] = &ActionContext::melee;
         creators["melee"] = &ActionContext::melee;
+        creators["sell grays"] = &ActionContext::sell_grays;
+        creators["drop grays"] = &ActionContext::drop_grays;
         creators["reach spell"] = &ActionContext::ReachSpell;
         creators["reach melee"] = &ActionContext::ReachMelee;
         creators["reach party member to heal"] = &ActionContext::reach_party_member_to_heal;
@@ -256,6 +259,8 @@ public:
 
 private:
     static Action* give_water(PlayerbotAI* botAI) { return new GiveWaterAction(botAI); }
+    static Action* sell_grays(PlayerbotAI* botAI) { return new SellGraysAutoAction(botAI); }
+    static Action* drop_grays(PlayerbotAI* botAI) { return new DropGraysWhenFullAction(botAI); }
     static Action* give_food(PlayerbotAI* botAI) { return new GiveFoodAction(botAI); }
     static Action* ra(PlayerbotAI* botAI) { return new RemoveAuraAction(botAI); }
     static Action* mark_rti(PlayerbotAI* botAI) { return new MarkRtiAction(botAI); }

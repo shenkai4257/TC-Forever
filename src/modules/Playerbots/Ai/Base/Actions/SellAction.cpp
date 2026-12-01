@@ -8,6 +8,7 @@
 
 #include <algorithm>
 
+#include "Bag.h"
 #include "ChatHelper.h"
 #include "Event.h"
 #include "ItemPackets.h"
@@ -91,6 +92,91 @@ public:
         return SellItemsVisitor::Visit(item);
     }
 };
+
+bool SellAction::NearInteractableVendor() const
+{
+    for (ObjectGuid const guid : context->GetValue<GuidVector>("nearest npcs")->Get())
+        if (bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_VENDOR, UNIT_NPC_FLAG_2_NONE))
+            return true;
+
+    return false;
+}
+
+bool SellAction::HasPoorItem() const
+{
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        Bag const* const bagItem = (Bag const*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+        if (!bagItem)
+            continue;
+        for (uint8 slot = 0; slot < bagItem->GetBagSize(); ++slot)
+                if (Item* item = bot->GetItemByPos(bag, slot))
+                    if (item->GetTemplate()->GetQuality() == ITEM_QUALITY_POOR)
+                        return true;
+            }
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (item->GetTemplate()->GetQuality() == ITEM_QUALITY_POOR)
+                return true;
+
+    return false;
+}
+
+bool SellAction::SellGrays()
+{
+    if (!NearInteractableVendor() || !HasPoorItem())
+        return false;
+
+    SellQualityItemsVisitor visitor(this, ITEM_QUALITY_POOR, false);
+    IterateItems(&visitor);
+    botAI->ConsolidateItems();
+    return true;
+}
+
+bool DropGraysWhenFullAction::Execute(Event /*event*/)
+{
+    // Selling beats dropping: the "near vendor with grays" trigger owns the vendor case.
+    if (NearInteractableVendor())
+        return false;
+
+    bool dropped = false;
+    auto destroyPoor = [&](Item* item) -> bool
+    {
+        if (!item)
+            return false;
+
+        ItemTemplate const* proto = item->GetTemplate();
+        if (proto->GetQuality() != ITEM_QUALITY_POOR)
+            return false;
+
+        uint32 keep = GetQuestItemRequirement(item->GetEntry());
+        uint32 count = item->GetCount();
+        if (count <= keep)
+            return false;
+
+        uint32 destroy = count - keep;
+        bot->DestroyItemCount(item, destroy, true);
+        return true;
+    };
+
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        Bag const* const bagItem = (Bag const*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+        if (!bagItem)
+            continue;
+        for (uint8 slot = 0; slot < bagItem->GetBagSize(); ++slot)
+            dropped |= destroyPoor(bot->GetItemByPos(bag, slot));
+    }
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        dropped |= destroyPoor(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+
+    if (dropped)
+        botAI->ConsolidateItems();
+
+    return dropped;
+}
 
 bool SellAction::Execute(Event event)
 {
