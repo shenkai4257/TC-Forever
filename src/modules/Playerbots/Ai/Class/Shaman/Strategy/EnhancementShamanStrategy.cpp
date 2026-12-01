@@ -1,7 +1,7 @@
 /*
  * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
- * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
- * or (at your option) any later version.
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the
+ * License, or (at your option) any later version.
  */
 
 #include "EnhancementShamanStrategy.h"
@@ -37,11 +37,14 @@ EnhancementShamanStrategy::EnhancementShamanStrategy(PlayerbotAI* botAI) : Gener
 // ===== Default Actions =====
 std::vector<NextAction> EnhancementShamanStrategy::getDefaultActions()
 {
-        return {
-        NextAction("lava burst", 0.90f),
-        NextAction("flame shock", 0.80f),
-        NextAction("chain lightning", 0.70f),
-        NextAction("lightning bolt", 0.60f),
+    // Classic 1.60 order (V2 Apl_Classic_Shaman kEnhRules): stormstrike > flame/earth shock >
+    // melee. Lava Burst is not in the 71037 shaman lines and the WotLK Maelstrom Weapon procs do
+    // not exist, so the old chain-lightning opener was a dead entry.
+    return {
+        NextAction("stormstrike", 1.0f),
+        NextAction("flame shock", 0.8f),
+        NextAction("earth shock", 0.6f),
+        NextAction("melee", 0.0f)
     };
 }
 
@@ -60,16 +63,6 @@ void EnhancementShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
         )
     );
 
-    // Spirit Walk Trigger
-    triggers.push_back(
-        new TriggerNode(
-            "spirit walk ready",
-            {
-                NextAction("spirit walk", 50.0f)
-            }
-        )
-    );
-
     // Damage Triggers
     triggers.push_back(
         new TriggerNode(
@@ -79,22 +72,18 @@ void EnhancementShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
             }
         )
     );
+
+    // Earth Shock doubles as the interrupt on 1.60 (no Wind Shear in this client).
     triggers.push_back(
         new TriggerNode(
-            "maelstrom weapon 5",
+            "earth shock",
             {
-                NextAction("lightning bolt", 20.0f)
+                NextAction("earth shock", ACTION_INTERRUPT)
             }
         )
     );
-    triggers.push_back(
-        new TriggerNode(
-            "maelstrom weapon 4",
-            {
-                NextAction("lightning bolt", 19.5f)
-            }
-        )
-    );
+
+    // V2: shocks are mana-hungry, keep them off below 40% mana and let Stormstrike carry.
     triggers.push_back(
         new TriggerNode(
             "flame shock",
@@ -105,6 +94,15 @@ void EnhancementShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
     );
     triggers.push_back(
         new TriggerNode(
+            "earth shock execute",
+            {
+                NextAction("earth shock", 5.5f)
+            }
+        )
+    );
+
+    triggers.push_back(
+        new TriggerNode(
             "lightning shield",
             {
                 NextAction("lightning shield", 18.5f)
@@ -112,20 +110,12 @@ void EnhancementShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
         )
     );
 
-    // Health/Mana Triggers
-    triggers.push_back(
-        new TriggerNode(
-            "medium mana",
-            {
-                NextAction("shamanistic rage", 23.0f)
-            }
-        )
-    );
+    // Self heal: V2 casts Lesser Healing Wave below 30% health when nothing is on the bot.
     triggers.push_back(
         new TriggerNode(
             "low health",
             {
-                NextAction("shamanistic rage", 23.0f)
+                NextAction("lesser healing wave", ACTION_EMERGENCY + 1)
             }
         )
     );

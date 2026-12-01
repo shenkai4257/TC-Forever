@@ -151,6 +151,7 @@ public:
         creators["maelstrom weapon 5"] = &ShamanATriggerFactoryInternal::maelstrom_weapon_5;
         creators["flame shock"] = &ShamanATriggerFactoryInternal::flame_shock;
         creators["earth shock execute"] = &ShamanATriggerFactoryInternal::earth_shock_execute;
+        creators["earth shock"] = &ShamanATriggerFactoryInternal::earth_shock;
         creators["spirit walk ready"] = &ShamanATriggerFactoryInternal::spirit_walk_ready;
         creators["chain lightning no cd"] = &ShamanATriggerFactoryInternal::chain_lightning_no_cd;
         creators["call of the elements and enemy within melee"] = &ShamanATriggerFactoryInternal::call_of_the_elements_and_enemy_within_melee;
@@ -198,6 +199,7 @@ private:
     static Trigger* earth_shield_on_main_tank(PlayerbotAI* botAI) { return new EarthShieldOnMainTankTrigger(botAI); }
     static Trigger* flame_shock(PlayerbotAI* botAI) { return new FlameShockTrigger(botAI); }
     static Trigger* earth_shock_execute(PlayerbotAI* botAI) { return new EarthShockExecuteTrigger(botAI); }
+    static Trigger* earth_shock(PlayerbotAI* botAI) { return new EarthShockInterruptSpellTrigger(botAI); }
     static Trigger* spirit_walk_ready(PlayerbotAI* botAI) { return new SpiritWalkTrigger(botAI); }
     static Trigger* chain_lightning_no_cd(PlayerbotAI* botAI) { return new ChainLightningNoCdTrigger(botAI); }
     static Trigger* call_of_the_elements_and_enemy_within_melee(PlayerbotAI* botAI) { return new CallOfTheElementsAndEnemyWithinMeleeTrigger(botAI); }

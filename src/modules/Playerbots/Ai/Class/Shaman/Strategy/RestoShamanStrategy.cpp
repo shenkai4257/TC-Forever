@@ -56,8 +56,9 @@ void RestoShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
 void ShamanHealerDpsStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    // Classic 1.60 (V2 Apl_Classic_Shaman kHealerRules): a healing shaman only damages with mana
+    // to spare, Flame Shock first then Lightning Bolt. Lava Burst is not in the 71037 lines.
     triggers.push_back(new TriggerNode("healer should attack", { NextAction("flame shock", ACTION_DEFAULT + 0.2f),
-                                                                 NextAction("lava burst", ACTION_DEFAULT + 0.1f),
                                                                  NextAction("lightning bolt", ACTION_DEFAULT) }));
 
     triggers.push_back( new TriggerNode("medium aoe and healer should attack", { NextAction("chain lightning", ACTION_DEFAULT + 0.3f) }));

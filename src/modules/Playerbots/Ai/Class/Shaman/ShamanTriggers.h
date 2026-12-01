@@ -160,6 +160,9 @@ public:
     bool IsActive() override { return BuffTrigger::IsActive(); }
 };
 
+// Classic 1.60 has no Wind Shear: Earth Shock is the shaman's interrupt (V2 Apl_Classic_Shaman).
+INTERRUPT_TRIGGER(EarthShockInterruptSpellTrigger, "earth shock");
+
 class EarthShockExecuteTrigger : public Trigger
 {
 public:

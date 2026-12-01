@@ -1,7 +1,7 @@
 /*
  * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
- * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
- * or (at your option) any later version.
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the
+ * License, or (at your option) any later version.
  */
 
 #include "ElementalShamanStrategy.h"
@@ -15,11 +15,13 @@ ElementalShamanStrategy::ElementalShamanStrategy(PlayerbotAI* botAI) : GenericSh
 // ===== Default Actions =====
 std::vector<NextAction> ElementalShamanStrategy::getDefaultActions()
 {
-        return {
-        NextAction("lava burst", 0.90f),
-        NextAction("flame shock", 0.80f),
-        NextAction("chain lightning", 0.70f),
-        NextAction("lightning bolt", 0.60f),
+    // Classic 1.60 order (V2 Apl_Classic_Shaman kElementalRules): flame shock > chain lightning
+    // (AoE only here: it is the mana-hungry one, Lightning Bolt is the single-target filler) >
+    // lightning bolt. Lava Burst and Elemental Mastery are not in the 71037 shaman lines, so the
+    // old lava-burst opener was a dead entry.
+    return {
+        NextAction("flame shock", 0.9f),
+        NextAction("lightning bolt", 0.5f)
     };
 }
 
@@ -46,9 +48,15 @@ void ElementalShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         )
     );
 
-    // Cooldown Trigger
-
-    // Damage Triggers
+    // Earth Shock doubles as the interrupt on 1.60 (no Wind Shear in this client).
+    triggers.push_back(
+        new TriggerNode(
+            "earth shock",
+            {
+                NextAction("earth shock", ACTION_INTERRUPT)
+            }
+        )
+    );
     triggers.push_back(
         new TriggerNode(
             "earth shock execute",
@@ -57,6 +65,8 @@ void ElementalShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
+
+    // Damage Triggers: Flame Shock first (it is the DoT every shock build keeps up).
     triggers.push_back(
         new TriggerNode(
             "flame shock",
@@ -75,21 +85,13 @@ void ElementalShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
-    triggers.push_back(
-        new TriggerNode(
-            "high mana",
-            {
-                NextAction("thunderstorm", 19.0f)
-            }
-        )
-    );
 
-    // Range Triggers
+    // V2: Chain Lightning only pays off with 2+ targets; otherwise Lightning Bolt is the filler.
     triggers.push_back(
         new TriggerNode(
-            "enemy is close",
+            "light aoe",
             {
-                NextAction("thunderstorm", 19.0f)
+                NextAction("chain lightning", 5.1f)
             }
         )
     );
