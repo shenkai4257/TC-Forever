@@ -21,9 +21,6 @@ public:
         creators["cleansing totem"] = &cleansing_totem;
         creators["wrath of air totem"] = &wrath_of_air_totem;
         creators["windfury totem"] = &windfury_totem;
-        creators["cleanse spirit"] = &cleanse_spirit;
-        creators["cleanse spirit poison on party"] = &cleanse_spirit_poison_on_party;
-        creators["cleanse spirit disease on party"] = &cleanse_spirit_disease_on_party;
     }
 
 private:
@@ -83,27 +80,6 @@ private:
                               /*A*/ { NextAction("grounding totem") },
                               /*C*/ {});
     }
-    static ActionNode* cleanse_spirit([[maybe_unused]] PlayerbotAI* botAI)
-    {
-        return new ActionNode("cleanse spirit",
-                              /*P*/ {},
-                              /*A*/ { NextAction("cure toxins") },
-                              /*C*/ {});
-    }
-    static ActionNode* cleanse_spirit_poison_on_party([[maybe_unused]] PlayerbotAI* botAI)
-    {
-        return new ActionNode("cleanse spirit poison on party",
-                              /*P*/ {},
-                              /*A*/ { NextAction("cure toxins poison on party") },
-                              /*C*/ {});
-    }
-    static ActionNode* cleanse_spirit_disease_on_party([[maybe_unused]] PlayerbotAI* botAI)
-    {
-        return new ActionNode("cleanse spirit disease on party",
-                              /*P*/ {},
-                              /*A*/ { NextAction("cure toxins disease on party") },
-                              /*C*/ {});
-    }
 };
 
 GenericShamanStrategy::GenericShamanStrategy(PlayerbotAI* botAI) : CombatStrategy(botAI)
@@ -123,12 +99,10 @@ void GenericShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
 void ShamanCureStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode("cleanse spirit poison", { NextAction("cleanse spirit", 24.0f), }));
-    triggers.push_back(new TriggerNode("party member cleanse spirit poison", { NextAction("cleanse spirit poison on party", 23.0f), }));
-    triggers.push_back(new TriggerNode("cleanse spirit disease", { NextAction("cleanse spirit", 24.0f), }));
-    triggers.push_back(new TriggerNode("party member cleanse spirit disease", { NextAction("cleanse spirit disease on party", 23.0f), }));
-    triggers.push_back(new TriggerNode("cleanse spirit curse", { NextAction("cleanse spirit", 24.0f), }));
-    triggers.push_back(new TriggerNode("party member cleanse spirit curse", { NextAction("cleanse spirit curse on party", 23.0f), }));
+    triggers.push_back(new TriggerNode("cure poison", { NextAction("cure poison", 24.0f) }));
+    triggers.push_back(new TriggerNode("party member cure poison", { NextAction("cure poison on party", 23.0f) }));
+    triggers.push_back(new TriggerNode("cure disease", { NextAction("cure disease", 24.0f) }));
+    triggers.push_back(new TriggerNode("party member cure disease", { NextAction("cure disease on party", 23.0f) }));
 }
 
 void ShamanBoostStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)

@@ -135,6 +135,10 @@ public:
     ShamanATriggerFactoryInternal()
     {
         creators["purge"] = &ShamanATriggerFactoryInternal::purge;
+        creators["cure poison"] = &ShamanATriggerFactoryInternal::cure_poison;
+        creators["cure disease"] = &ShamanATriggerFactoryInternal::cure_disease;
+        creators["party member cure poison"] = &ShamanATriggerFactoryInternal::party_member_cure_poison;
+        creators["party member cure disease"] = &ShamanATriggerFactoryInternal::party_member_cure_disease;
         creators["main hand weapon no imbue"] = &ShamanATriggerFactoryInternal::main_hand_weapon_no_imbue;
         creators["off hand weapon no imbue"] = &ShamanATriggerFactoryInternal::off_hand_weapon_no_imbue;
         creators["water shield"] = &ShamanATriggerFactoryInternal::water_shield;
@@ -190,6 +194,10 @@ private:
     static Trigger* water_breathing_on_party(PlayerbotAI* botAI) { return new WaterBreathingOnPartyTrigger(botAI); }
     static Trigger* water_walking_on_party(PlayerbotAI* botAI) { return new WaterWalkingOnPartyTrigger(botAI); }
     static Trigger* purge(PlayerbotAI* botAI) { return new PurgeTrigger(botAI); }
+    static Trigger* cure_poison(PlayerbotAI* botAI) { return new CurePoisonTrigger(botAI); }
+    static Trigger* cure_disease(PlayerbotAI* botAI) { return new CureDiseaseTrigger(botAI); }
+    static Trigger* party_member_cure_poison(PlayerbotAI* botAI) { return new CurePoisonPartyMemberTrigger(botAI); }
+    static Trigger* party_member_cure_disease(PlayerbotAI* botAI) { return new CureDiseasePartyMemberTrigger(botAI); }
     static Trigger* main_hand_weapon_no_imbue(PlayerbotAI* botAI) { return new MainHandWeaponNoImbueTrigger(botAI); }
     static Trigger* off_hand_weapon_no_imbue(PlayerbotAI* botAI) { return new OffHandWeaponNoImbueTrigger(botAI); }
     static Trigger* water_shield(PlayerbotAI* botAI) { return new WaterShieldTrigger(botAI); }
@@ -242,6 +250,10 @@ public:
         // creators["frostbrand weapon off hand"] = &ShamanAiObjectContextInternal::frostbrand_weapon_off_hand;
         creators["windfury weapon main hand"] = &ShamanAiObjectContextInternal::windfury_weapon_main_hand;
         creators["purge"] = &ShamanAiObjectContextInternal::purge;
+        creators["cure poison"] = &ShamanAiObjectContextInternal::cure_poison;
+        creators["cure disease"] = &ShamanAiObjectContextInternal::cure_disease;
+        creators["cure poison on party"] = &ShamanAiObjectContextInternal::cure_poison_on_party;
+        creators["cure disease on party"] = &ShamanAiObjectContextInternal::cure_disease_on_party;
         creators["healing wave"] = &ShamanAiObjectContextInternal::healing_wave;
         creators["lesser healing wave"] = &ShamanAiObjectContextInternal::lesser_healing_wave;
         creators["healing wave on party"] = &ShamanAiObjectContextInternal::healing_wave_on_party;
@@ -323,6 +335,10 @@ private:
     // static Action* frostbrand_weapon_off_hand(PlayerbotAI* botAI) { return new CastFrostbrandWeaponOffHandAction(botAI); }
     static Action* windfury_weapon_main_hand(PlayerbotAI* botAI) { return new CastWindfuryWeaponMainHandAction(botAI); }
     static Action* purge(PlayerbotAI* botAI) { return new CastPurgeAction(botAI); }
+    static Action* cure_poison(PlayerbotAI* botAI) { return new CastShamanCurePoisonAction(botAI); }
+    static Action* cure_disease(PlayerbotAI* botAI) { return new CastShamanCureDiseaseAction(botAI); }
+    static Action* cure_poison_on_party(PlayerbotAI* botAI) { return new CastShamanCurePoisonOnPartyAction(botAI); }
+    static Action* cure_disease_on_party(PlayerbotAI* botAI) { return new CastShamanCureDiseaseOnPartyAction(botAI); }
     static Action* healing_wave(PlayerbotAI* botAI) { return new CastHealingWaveAction(botAI); }
     static Action* lesser_healing_wave(PlayerbotAI* botAI) { return new CastLesserHealingWaveAction(botAI); }
     static Action* healing_wave_on_party(PlayerbotAI* botAI) { return new CastHealingWaveOnPartyAction(botAI); }

@@ -569,6 +569,13 @@ public:
         SetTotemAction(botAI, "nature resistance totem", NATURE_RESISTANCE_TOTEM, TOTEM_BAR_SLOT_AIR) {}
 };
 
+// Classic 1.60 shaman cures (526 / 2870); see ShamanTriggers.h.
+// Class names carry a Shaman prefix: the druid headers define same-named cure actions globally.
+CURE_ACTION(CastShamanCurePoisonAction, "cure poison");
+CURE_ACTION(CastShamanCureDiseaseAction, "cure disease");
+CURE_PARTY_ACTION(CastShamanCurePoisonOnPartyAction, "cure poison", DISPEL_POISON);
+CURE_PARTY_ACTION(CastShamanCureDiseaseOnPartyAction, "cure disease", DISPEL_DISEASE);
+
 class SetGroundingTotemAction : public SetTotemAction
 {
 public:

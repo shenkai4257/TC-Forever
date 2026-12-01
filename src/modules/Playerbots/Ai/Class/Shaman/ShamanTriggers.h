@@ -125,6 +125,15 @@ public:
     PurgeTrigger(PlayerbotAI* botAI) : TargetAuraDispelTrigger(botAI, "purge", DISPEL_MAGIC) {}
 };
 
+// Classic 1.60 shaman cures are "cure poison" (526) and "cure disease" (2870); Cleanse Spirit and
+// Cure Toxins do not exist here, so the old cleanse-spirit chain never matched a spell and shaman
+// bots never cured anyone. There is no shaman curse cure on this client.
+CURE_PARTY_TRIGGER(CurePoisonPartyMemberTrigger, "cure poison", DISPEL_POISON);
+CURE_PARTY_TRIGGER(CureDiseasePartyMemberTrigger, "cure disease", DISPEL_DISEASE);
+CURE_TRIGGER(CurePoisonTrigger, "cure poison", DISPEL_POISON);
+CURE_TRIGGER(CureDiseaseTrigger, "cure disease", DISPEL_DISEASE);
+
+
 
 
 
