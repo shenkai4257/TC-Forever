@@ -1603,16 +1603,24 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
 
     if (apply)
     {
-        if (spellId)
+        // Several retail-era form passives do not exist in the Classic 1.60 (Forever) client data
+        // (cat form 48629/106840/113636, bear form 106829/106899): casting them spammed
+        // "CastSpell: unknown spell" on every shapeshift. Skip ids the spell store does not have.
+        auto const formSpellKnown = [](uint32 id)
+        {
+            return id && sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+        };
+
+        if (formSpellKnown(spellId))
             target->CastSpell(target, spellId, this);
 
-        if (spellId2)
+        if (formSpellKnown(spellId2))
             target->CastSpell(target, spellId2, this);
 
-        if (spellId3)
+        if (formSpellKnown(spellId3))
             target->CastSpell(target, spellId3, this);
 
-        if (spellId4)
+        if (formSpellKnown(spellId4))
             target->CastSpell(target, spellId4, this);
 
         if (target->GetTypeId() == TYPEID_PLAYER)
