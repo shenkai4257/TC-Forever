@@ -183,6 +183,14 @@ public:
     }
 };
 
+// Classic 1.60 Affliction talent DoT (18265); fires while the target lacks it.
+class SiphonLifeTrigger : public DebuffTrigger
+{
+public:
+    SiphonLifeTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "siphon life", 1, true, 0.5f) {}
+    bool IsActive() override { return BuffTrigger::IsActive(); }
+};
+
 class CorruptionOnAttackerTrigger : public DebuffOnAttackerTrigger
 {
 public:
@@ -213,14 +221,17 @@ public:
 class CurseOfAgonyTrigger : public DebuffTrigger
 {
 public:
-    CurseOfAgonyTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "curse of agony", 1, true, 0.5f) {}
+    // 1.60 renamed the spell "Bane of Agony" (980); the trigger key keeps the module's spelling.
+    CurseOfAgonyTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "bane of agony", 1, true, 0.5f) {}
+    std::string const getName() override { return "curse of agony"; }
     bool IsActive() override { return BuffTrigger::IsActive(); }
 };
 
 class CurseOfAgonyOnAttackerTrigger : public DebuffOnAttackerTrigger
 {
 public:
-    CurseOfAgonyOnAttackerTrigger(PlayerbotAI* botAI) : DebuffOnAttackerTrigger(botAI, "curse of agony", true) {}
+    CurseOfAgonyOnAttackerTrigger(PlayerbotAI* botAI) : DebuffOnAttackerTrigger(botAI, "bane of agony", true) {}
+    std::string const getName() override { return "curse of agony on attacker"; }
     bool IsActive() override { return BuffTrigger::IsActive(); }
 };
 
@@ -234,7 +245,9 @@ public:
 class CurseOfDoomTrigger : public DebuffTrigger
 {
 public:
-    CurseOfDoomTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "curse of doom", 1, true, 0.5f) {}
+    // 1.60 renamed the spell "Bane of Doom" (603); the trigger key keeps the module's spelling.
+    CurseOfDoomTrigger(PlayerbotAI* botAI) : DebuffTrigger(botAI, "bane of doom", 1, true, 0.5f) {}
+    std::string const getName() override { return "curse of doom"; }
     bool IsActive() override { return BuffTrigger::IsActive(); }
 };
 

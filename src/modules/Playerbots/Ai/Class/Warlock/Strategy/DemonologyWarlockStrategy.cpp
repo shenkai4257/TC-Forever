@@ -15,11 +15,12 @@ DemonologyWarlockStrategy::DemonologyWarlockStrategy(PlayerbotAI* botAI) : Gener
 // ===== Default Actions =====
 std::vector<NextAction> DemonologyWarlockStrategy::getDefaultActions()
 {
+        // Classic 1.60 Demonology (V2 Apl_Classic_Warlock): same line as the generic warlock; the
+        // pet and Demonic Sacrifice are handled by the non-combat strategy.
         return {
         NextAction("corruption", 0.90f),
         NextAction("curse of agony", 0.80f),
         NextAction("immolate", 0.70f),
-        NextAction("searing pain", 0.60f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };

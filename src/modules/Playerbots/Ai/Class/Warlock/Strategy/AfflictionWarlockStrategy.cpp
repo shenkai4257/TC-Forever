@@ -15,11 +15,13 @@ AfflictionWarlockStrategy::AfflictionWarlockStrategy(PlayerbotAI* botAI) : Gener
 // ===== Default Actions =====
 std::vector<NextAction> AfflictionWarlockStrategy::getDefaultActions()
 {
+        // Classic 1.60 Affliction (V2 Apl_Classic_Warlock): the talent DoT sits between the bane
+        // and Immolate; Siphon Life self-skips when the talent is not learned.
         return {
         NextAction("corruption", 0.90f),
-        NextAction("curse of agony", 0.80f),
+        NextAction("curse of agony", 0.85f),
+        NextAction("siphon life", 0.80f),
         NextAction("immolate", 0.70f),
-        NextAction("searing pain", 0.60f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };

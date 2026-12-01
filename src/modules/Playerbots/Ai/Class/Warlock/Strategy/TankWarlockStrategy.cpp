@@ -13,11 +13,11 @@ TankWarlockStrategy::TankWarlockStrategy(PlayerbotAI* botAI) : GenericWarlockStr
 
 std::vector<NextAction> TankWarlockStrategy::getDefaultActions()
 {
+        // Classic 1.60: tank warlock keeps the generic damage line.
         return {
         NextAction("corruption", 0.90f),
         NextAction("curse of agony", 0.80f),
         NextAction("immolate", 0.70f),
-        NextAction("searing pain", 0.60f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };

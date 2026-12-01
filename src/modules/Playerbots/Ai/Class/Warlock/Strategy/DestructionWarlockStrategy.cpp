@@ -15,11 +15,14 @@ DestructionWarlockStrategy::DestructionWarlockStrategy(PlayerbotAI* botAI) : Gen
 // ===== Default Actions =====
 std::vector<NextAction> DestructionWarlockStrategy::getDefaultActions()
 {
+        // Classic 1.60 Destruction (V2 Apl_Classic_Warlock): Conflagrate right after Immolate (it
+        // consumes the Immolate), Shadowburn as the sub-20% finisher; both self-skip when unknown.
         return {
         NextAction("corruption", 0.90f),
         NextAction("curse of agony", 0.80f),
-        NextAction("immolate", 0.70f),
-        NextAction("searing pain", 0.60f),
+        NextAction("immolate", 0.75f),
+        NextAction("conflagrate", 0.70f),
+        NextAction("shadowburn", 0.60f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };

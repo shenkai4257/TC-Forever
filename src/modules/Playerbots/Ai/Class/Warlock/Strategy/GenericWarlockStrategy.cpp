@@ -13,11 +13,13 @@ GenericWarlockStrategy::GenericWarlockStrategy(PlayerbotAI* botAI) : CombatStrat
 
 std::vector<NextAction> GenericWarlockStrategy::getDefaultActions()
 {
+        // Classic 1.60 order (V2 Apl_Classic_Warlock kWarlockRules): corruption > bane of agony >
+        // immolate > shadow bolt. Searing Pain left the filler line: V2 only uses it under a school
+        // hint. Talent spells are added by the spec strategies and self-skip when not learned.
         return {
         NextAction("corruption", 0.90f),
         NextAction("curse of agony", 0.80f),
         NextAction("immolate", 0.70f),
-        NextAction("searing pain", 0.60f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };

@@ -245,6 +245,14 @@ public:
     }
 };
 
+// Classic 1.60 Affliction talent DoT (18265): health drained back to the warlock. Cast only while
+// the target does not already carry it.
+class CastSiphonLifeAction : public CastDebuffSpellAction
+{
+public:
+    CastSiphonLifeAction(PlayerbotAI* botAI) : CastDebuffSpellAction(botAI, "siphon life", true) {}
+};
+
 class CastCorruptionOnAttackerAction : public CastDebuffSpellOnAttackerAction
 {
 public:
@@ -283,7 +291,10 @@ public:
 class CastCurseOfAgonyAction : public CastDebuffSpellAction
 {
 public:
-    CastCurseOfAgonyAction(PlayerbotAI* botAI) : CastDebuffSpellAction(botAI, "curse of agony", true) {}
+    // 1.60 renamed the spell "Bane of Agony" (980); the action key keeps the module's "curse of
+    // agony" spelling so the strategies' creators/NextAction stay unchanged.
+    CastCurseOfAgonyAction(PlayerbotAI* botAI) : CastDebuffSpellAction(botAI, "bane of agony", true) {}
+    std::string const getName() override { return "curse of agony"; }
     bool isUseful() override
     {
         // Bypass TTL check
@@ -295,9 +306,10 @@ class CastCurseOfAgonyOnAttackerAction : public CastDebuffSpellOnAttackerAction
 {
 public:
     CastCurseOfAgonyOnAttackerAction(PlayerbotAI* botAI)
-        : CastDebuffSpellOnAttackerAction(botAI, "curse of agony", true)
+        : CastDebuffSpellOnAttackerAction(botAI, "bane of agony", true)
     {
     }
+    std::string const getName() override { return "curse of agony on attacker"; }
     bool isUseful() override
     {
         // Bypass TTL check
@@ -319,7 +331,9 @@ public:
 class CastCurseOfDoomAction : public CastDebuffSpellAction
 {
 public:
-    CastCurseOfDoomAction(PlayerbotAI* botAI) : CastDebuffSpellAction(botAI, "curse of doom", true, 0) {}
+    // 1.60 renamed the spell "Bane of Doom" (603); the action key keeps the module's spelling.
+    CastCurseOfDoomAction(PlayerbotAI* botAI) : CastDebuffSpellAction(botAI, "bane of doom", true, 0) {}
+    std::string const getName() override { return "curse of doom"; }
     bool isUseful() override
     {
         // Bypass TTL check
