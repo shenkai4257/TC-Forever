@@ -17,7 +17,9 @@ std::vector<NextAction> FrostMageStrategy::getDefaultActions()
 {
     return {
         NextAction("frostbolt", 5.4f),
-        NextAction("ice lance", 5.3f),   // cast during movement
+        // V2 casts Ice Lance only on the last Fingers of Frost charge; that proc aura has no
+        // spell-name entry, so here it is only the instant for movement (lower than Frostbolt).
+        NextAction("ice lance", 5.3f),   // instant for movement
         NextAction("fire blast", 5.2f),  // cast during movement if ice lance is not learned
         NextAction("shoot", 5.1f),
         NextAction("fireball", 5.0f)

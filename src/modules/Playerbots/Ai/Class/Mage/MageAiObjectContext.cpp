@@ -173,6 +173,8 @@ public:
         creators["blast wave"] = &MageAiObjectContextInternal::blast_wave;
         creators["evocation"] = &MageAiObjectContextInternal::evocation;
         creators["arcane missiles"] = &MageAiObjectContextInternal::arcane_missiles;
+        creators["arcane blast"] = &MageAiObjectContextInternal::arcane_blast;
+        creators["arcane wrath"] = &MageAiObjectContextInternal::arcane_wrath;
         creators["counterspell on enemy healer"] = &MageAiObjectContextInternal::counterspell_on_enemy_healer;
         creators["fire ward"] = &MageAiObjectContextInternal::fire_ward;
         creators["frost ward"] = &MageAiObjectContextInternal::frost_ward;
@@ -192,6 +194,8 @@ private:
     static Action* fire_ward(PlayerbotAI* botAI) { return new CastFireWardAction(botAI); }
     static Action* arcane_power(PlayerbotAI* botAI) { return new CastArcanePowerAction(botAI); }
     static Action* arcane_missiles(PlayerbotAI* botAI) { return new CastArcaneMissilesAction(botAI); }
+    static Action* arcane_blast(PlayerbotAI* botAI) { return new CastArcaneBlastAction(botAI); }
+    static Action* arcane_wrath(PlayerbotAI* botAI) { return new CastArcaneWrathAction(botAI); }
     static Action* frostbolt(PlayerbotAI* botAI) { return new CastFrostboltAction(botAI); }
     static Action* ice_lance(PlayerbotAI* botAI) { return new CastIceLanceAction(botAI); }
     static Action* blizzard(PlayerbotAI* botAI) { return new CastBlizzardAction(botAI); }

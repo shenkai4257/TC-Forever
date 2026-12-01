@@ -240,6 +240,20 @@ public:
     CastArcaneMissilesAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "arcane missiles") {}
 };
 
+// Classic 1.60 trainer nukes of the arcane tree (SkillLine 237): Arcane Blast (400574) stacks
+// spell power per cast, Arcane Wrath (1326079) is the 16-point talent nuke on a short cooldown.
+class CastArcaneBlastAction : public CastSpellAction
+{
+public:
+    CastArcaneBlastAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "arcane blast") {}
+};
+
+class CastArcaneWrathAction : public CastSpellAction
+{
+public:
+    CastArcaneWrathAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "arcane wrath") {}
+};
+
 class CastPyroblastAction : public CastSpellAction
 {
 public:

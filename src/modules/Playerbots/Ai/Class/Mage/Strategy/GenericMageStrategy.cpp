@@ -116,7 +116,10 @@ void MageBoostStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
     if (tab == MAGE_TAB_ARCANE)
     {
+        // Classic 1.60 (V2 Apl_Classic_Mage): Presence of Mind right after Arcane Power on the
+        // boss-cooldown gate; the next nuke is instant.
         triggers.push_back(new TriggerNode("arcane power", { NextAction("arcane power", 29.0f) }));
+        triggers.push_back(new TriggerNode("presence of mind", { NextAction("presence of mind", 28.5f) }));
         }
     else if (tab == MAGE_TAB_FIRE)
     {

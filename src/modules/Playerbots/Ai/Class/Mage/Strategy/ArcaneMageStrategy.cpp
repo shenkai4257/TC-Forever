@@ -15,9 +15,15 @@ ArcaneMageStrategy::ArcaneMageStrategy(PlayerbotAI* botAI) : GenericMageStrategy
 // ===== Default Actions =====
 std::vector<NextAction> ArcaneMageStrategy::getDefaultActions()
 {
+    // Classic 1.60 arcane line (trainer spells of SkillLine 237): Arcane Wrath is the cooldown
+    // nuke (V2 Apl_Classic_Mage casts it right after Presence of Mind), Arcane Blast the stacking
+    // nuke (10.15 rework: +15% intellect as spell power per cast, 4 stacks); Arcane Missiles fill.
+    // Fire Blast stays the instant for movement, Frostbolt the answer to arcane-immune targets.
     return {
+        NextAction("arcane wrath", 5.7f),
+        NextAction("arcane blast", 5.6f),
         NextAction("arcane missiles", 5.5f),
-        NextAction("fire blast", 5.3f),       // cast while moving if arcane barrage isn't available/learned
+        NextAction("fire blast", 5.3f),
         NextAction("frostbolt", 5.2f),        // for arcane immune targets
         NextAction("shoot", 5.1f)
     };
