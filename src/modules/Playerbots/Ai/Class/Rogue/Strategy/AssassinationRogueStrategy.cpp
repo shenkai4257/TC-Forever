@@ -46,11 +46,15 @@ AssassinationRogueStrategy::AssassinationRogueStrategy(PlayerbotAI* botAI)
 std::vector<NextAction> AssassinationRogueStrategy::getDefaultActions()
 {
         return {
+        // Classic 1.60 assassination (V2 Apl_Classic_Rogue): Mutilate is the generator when daggers
+        // are equipped, Backstab from behind otherwise; Eviscerate finishes. Expose Armor is only a
+        // raid-boss debuff in V2, so it drops behind the finisher.
         NextAction("slice and dice", 0.90f),
-        NextAction("expose armor", 0.80f),
-        NextAction("eviscerate", 0.70f),
+        NextAction("eviscerate", 0.80f),
+        NextAction("mutilate", 0.70f),
         NextAction("backstab", 0.60f),
         NextAction("sinister strike", 0.50f),
+        NextAction("expose armor", 0.30f),
         NextAction("melee", 0.10f),
     };
 }

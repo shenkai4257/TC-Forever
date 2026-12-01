@@ -8,6 +8,7 @@
 #include "AiObjectContext.h"
 #include "AssassinationRogueStrategy.h"
 #include "CombatRogueStrategy.h"
+#include "SubtletyRogueStrategy.h"
 #include "GenericRogueNonCombatStrategy.h"
 #include "GenericRogueStrategy.h"
 #include "NamedObjectContext.h"
@@ -50,13 +51,13 @@ public:
     {
         creators["combat"] = &RogueCombatStrategyFactoryInternal::combat;
         creators["assassin"] = &RogueCombatStrategyFactoryInternal::assassin;
-        // creators["subtlety"] = &RogueCombatStrategyFactoryInternal::subtlety;
+        creators["subtlety"] = &RogueCombatStrategyFactoryInternal::subtlety;
     }
 
 private:
     static Strategy* combat(PlayerbotAI* botAI) { return new CombatRogueStrategy(botAI); }
     static Strategy* assassin(PlayerbotAI* botAI) { return new AssassinationRogueStrategy(botAI); }
-    // static Strategy* subtlety(PlayerbotAI* botAI) { return new SubtletyRogueStrategy(botAI); }
+    static Strategy* subtlety(PlayerbotAI* botAI) { return new SubtletyRogueStrategy(botAI); }
 };
 
 class RogueTriggerFactoryInternal : public NamedObjectContext<Trigger>
@@ -120,6 +121,7 @@ public:
         creators["riposte"] = &RogueAiObjectContextInternal::riposte;
         creators["mutilate"] = &RogueAiObjectContextInternal::mutilate;
         creators["sinister strike"] = &RogueAiObjectContextInternal::sinister_strike;
+        creators["hemorrhage"] = &RogueAiObjectContextInternal::hemorrhage;
         creators["gouge"] = &RogueAiObjectContextInternal::gouge;
         creators["kidney shot"] = &RogueAiObjectContextInternal::kidney_shot;
         creators["rupture"] = &RogueAiObjectContextInternal::rupture;
@@ -164,6 +166,7 @@ private:
     {
         return new CastSinisterStrikeAction(botAI);
     }
+    static Action* hemorrhage(PlayerbotAI* botAI) { return new CastHemorrhageAction(botAI); }
     static Action* gouge(PlayerbotAI* botAI) { return new CastGougeAction(botAI); }
     static Action* kidney_shot(PlayerbotAI* botAI) { return new CastKidneyShotAction(botAI); }
     static Action* rupture(PlayerbotAI* botAI) { return new CastRuptureAction(botAI); }

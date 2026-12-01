@@ -25,6 +25,14 @@ public:
     CastSinisterStrikeAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "sinister strike") {}
 };
 
+// Classic 1.60 Subtlety combo generator (16511, V2 Apl_Classic_Rogue): Hemorrhage takes Sinister
+// Strike's slot for a subtlety rogue - same energy, physical damage plus the bleed debuff.
+class CastHemorrhageAction : public CastSpellAction
+{
+public:
+    CastHemorrhageAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "hemorrhage") {}
+};
+
 class CastMutilateAction : public CastSpellAction
 {
 public:

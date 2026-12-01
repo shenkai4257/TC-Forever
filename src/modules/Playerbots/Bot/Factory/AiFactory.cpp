@@ -356,9 +356,13 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             break;
 
         case CLASS_ROGUE:
+            // Classic 1.60: each rogue tree has its own combat strategy (V2 Apl_Classic_Rogue picks
+            // the combo generator by what the rogue knows: Mutilate / Backstab / Hemorrhage).
             if (tab == ROGUE_TAB_COMBAT)
                 engine->addStrategiesNoInit("combat", nullptr);
-            else // if (tab == ROGUE_TAB_ASSASSINATION || tab == ROGUE_TAB_SUBTLETY)
+            else if (tab == ROGUE_TAB_SUBTLETY)
+                engine->addStrategiesNoInit("subtlety", nullptr);
+            else
                 engine->addStrategiesNoInit("assassin", nullptr);
             engine->addStrategiesNoInit("dps assist", "aoe", nullptr);
             break;
