@@ -16,10 +16,14 @@ ShadowPriestStrategy::ShadowPriestStrategy(PlayerbotAI* botAI) : GenericPriestSt
 std::vector<NextAction> ShadowPriestStrategy::getDefaultActions()
 {
         return {
-        NextAction("mind blast", 0.90f),
-        NextAction("mind flay", 0.80f),
-        NextAction("shadow word: pain", 0.70f),
-        NextAction("smite", 0.60f),
+        // Classic 1.60 order (V2 Apl_Classic_Priest kShadowRules): the DoTs go up first, then
+        // Mind Blast on cooldown and Mind Flay as the filler. Smite is gone from the line: Shadowform
+        // locks the holy school, so it only failed (V2 gates it on "not in Shadowform").
+        NextAction("shadow word: pain", 0.90f),
+        NextAction("devouring plague", 0.85f),
+        NextAction("vampiric touch", 0.80f),
+        NextAction("mind blast", 0.70f),
+        NextAction("mind flay", 0.60f),
         NextAction("shoot", 0.50f),
     };
 }

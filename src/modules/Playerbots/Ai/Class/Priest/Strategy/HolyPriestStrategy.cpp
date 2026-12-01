@@ -32,10 +32,10 @@ HolyDpsPriestStrategy::HolyDpsPriestStrategy(PlayerbotAI* botAI) : GenericPriest
 std::vector<NextAction> HolyDpsPriestStrategy::getDefaultActions()
 {
         return {
-        NextAction("mind blast", 0.90f),
-        NextAction("mind flay", 0.80f),
-        NextAction("shadow word: pain", 0.70f),
-        NextAction("smite", 0.60f),
+        // Classic 1.60 (V2 Apl_Classic_Priest kHealerRules): a healing priest fills with Holy
+        // Fire then Smite (the holy school), never the shadow line; wand below the mana floor.
+        NextAction("holy fire", 0.90f),
+        NextAction("smite", 0.80f),
         NextAction("shoot", 0.50f),
     };
 }
