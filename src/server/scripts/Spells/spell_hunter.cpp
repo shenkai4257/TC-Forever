@@ -1298,13 +1298,12 @@ class spell_hun_surging_shots : public AuraScript
 // 1515 - Tame Beast
 class spell_hun_tame_beast : public SpellScript
 {
+    // Classic 1.60 (Forever): one active pet slot and one Call Pet spell (883). The retail array
+    // listed Call Pet 1..5 ranks (83242+) for MAX_ACTIVE_PETS slots; those ranks do not exist in
+    // this client, so a tame into any slot above the first failed on HasSpell.
     static constexpr uint32 CallPetSpellIds[MAX_ACTIVE_PETS] =
     {
         883,
-        83242,
-        83243,
-        83244,
-        83245,
     };
 
     SpellCastResult CheckCast()
