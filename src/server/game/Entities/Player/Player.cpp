@@ -32533,6 +32533,11 @@ void Player::_LoadPetStable(uint32 summonedPetNumber, PreparedQueryResult result
 
                 if (m_petStable->ActivePets[slot]->Type == HUNTER_PET)
                     AddPetToUpdateFields(*m_petStable->ActivePets[slot], slot, PET_STABLE_ACTIVE);
+                // Classic 1.60 has a single active slot and it is the current pet. Without this,
+                // GetCurrentPet() stayed unset for every hunter that logged in without a live pet,
+                // so playerbots' factory summoned nothing and its tame attempts failed on the
+                // occupied slot ("Cannot create pet", Orzi/Tonuak 2026-12-01).
+                m_petStable->CurrentPetIndex = slot - PET_SAVE_FIRST_ACTIVE_SLOT;
             }
             else if (slot >= PET_SAVE_FIRST_STABLE_SLOT && slot < PET_SAVE_LAST_STABLE_SLOT)
             {
