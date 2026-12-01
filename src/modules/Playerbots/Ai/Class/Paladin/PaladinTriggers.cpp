@@ -17,8 +17,9 @@ HolyShieldTrigger::HolyShieldTrigger(PlayerbotAI* botAI)
 bool SealTrigger::IsActive()
 {
     Unit* target = GetTarget();
+    // Classic 1.60 seals: Vengeance / Corruption do not exist here, Fury (tank) and the Crusader do.
     return !botAI->HasAura("seal of justice", target) && !botAI->HasAura("seal of command", target) &&
-           !botAI->HasAura("seal of vengeance", target) && !botAI->HasAura("seal of corruption", target) &&
+           !botAI->HasAura("seal of fury", target) && !botAI->HasAura("seal of the crusader", target) &&
            !botAI->HasAura("seal of righteousness", target) && !botAI->HasAura("seal of light", target) &&
            (!botAI->HasAura("seal of wisdom", target) || AI_VALUE2(uint8, "mana", "self target") > 70);
 }

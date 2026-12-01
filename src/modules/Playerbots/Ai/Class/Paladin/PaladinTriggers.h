@@ -34,6 +34,7 @@ public:
 
 // judgements
 DEBUFF_TRIGGER(JudgementTrigger, "judgement");
+CAN_CAST_TRIGGER(HolyStrikeTrigger, "holy strike");
 DEBUFF_TRIGGER(JudgementOfLightTrigger, "judgement of light");
 DEBUFF_TRIGGER(JudgementOfWisdomTrigger, "judgement of wisdom");
 

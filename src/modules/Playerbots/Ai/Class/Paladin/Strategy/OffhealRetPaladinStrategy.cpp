@@ -14,8 +14,6 @@ public:
     OffhealRetPaladinStrategyActionNodeFactory()
     {
         creators["retribution aura"] = &retribution_aura;
-        creators["seal of corruption"] = &seal_of_corruption;
-        creators["seal of vengeance"] = &seal_of_vengeance;
         creators["seal of command"] = &seal_of_command;
     }
 
@@ -30,26 +28,8 @@ private:
         );
     }
 
-    static ActionNode* seal_of_corruption([[maybe_unused]] PlayerbotAI* botAI)
-    {
-        return new ActionNode(
-            "seal of corruption",
-            /*P*/ {},
-            /*A*/ { NextAction("seal of vengeance") },
-            /*C*/ {}
-        );
-    }
-
-    static ActionNode* seal_of_vengeance([[maybe_unused]] PlayerbotAI* botAI)
-    {
-        return new ActionNode(
-            "seal of vengeance",
-            /*P*/ {},
-            /*A*/ { NextAction("seal of command") },
-            /*C*/ {}
-        );
-    }
-
+    // Classic 1.60 retribution seal is Seal of Command (V2 Apl_Classic_Paladin DpsSeal); the
+    // WotLK Corruption / Vengeance chain never matched a spell in this client.
     static ActionNode* seal_of_command([[maybe_unused]] PlayerbotAI* botAI)
     {
         return new ActionNode(
@@ -59,6 +39,7 @@ private:
             /*C*/ {}
         );
     }
+
 };
 
 OffhealRetPaladinStrategy::OffhealRetPaladinStrategy(PlayerbotAI* botAI) : GenericPaladinStrategy(botAI)
@@ -87,7 +68,7 @@ void OffhealRetPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
         new TriggerNode(
             "seal",
             {
-                NextAction("seal of corruption", ACTION_HIGH)
+                NextAction("seal of command", ACTION_HIGH)
             }
         )
     );

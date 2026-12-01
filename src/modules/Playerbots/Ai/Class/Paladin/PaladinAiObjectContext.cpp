@@ -111,6 +111,7 @@ public:
     PaladinTriggerFactoryInternal()
     {
         creators["judgement"] = &PaladinTriggerFactoryInternal::judgement;
+        creators["holy strike"] = &PaladinTriggerFactoryInternal::holy_strike;
         creators["judgement of wisdom"] = &PaladinTriggerFactoryInternal::judgement_of_wisdom;
         creators["judgement of light"] = &PaladinTriggerFactoryInternal::judgement_of_light;
         creators["seal"] = &PaladinTriggerFactoryInternal::seal;
@@ -157,6 +158,7 @@ private:
     static Trigger* holy_shield(PlayerbotAI* botAI) { return new HolyShieldTrigger(botAI); }
     static Trigger* righteous_fury(PlayerbotAI* botAI) { return new RighteousFuryTrigger(botAI); }
     static Trigger* judgement(PlayerbotAI* botAI) { return new JudgementTrigger(botAI); }
+    static Trigger* holy_strike(PlayerbotAI* botAI) { return new HolyStrikeTrigger(botAI); }
     static Trigger* judgement_of_wisdom(PlayerbotAI* botAI) { return new JudgementOfWisdomTrigger(botAI); }
     static Trigger* judgement_of_light(PlayerbotAI* botAI) { return new JudgementOfLightTrigger(botAI); }
     static Trigger* seal(PlayerbotAI* botAI) { return new SealTrigger(botAI); }
@@ -237,6 +239,7 @@ public:
         creators["flash of light"] = &PaladinAiObjectContextInternal::flash_of_light;
         creators["exorcism"] = &PaladinAiObjectContextInternal::exorcism;
         creators["judgement"] = &PaladinAiObjectContextInternal::judgement;
+        creators["holy strike"] = &PaladinAiObjectContextInternal::holy_strike;
         creators["judgement of light"] = &PaladinAiObjectContextInternal::judgement_of_light;
         creators["judgement of wisdom"] = &PaladinAiObjectContextInternal::judgement_of_wisdom;
         creators["divine shield"] = &PaladinAiObjectContextInternal::divine_shield;
@@ -312,6 +315,7 @@ private:
     static Action* flash_of_light(PlayerbotAI* botAI) { return new CastFlashOfLightAction(botAI); }
     static Action* exorcism(PlayerbotAI* botAI) { return new CastExorcismAction(botAI); }
     static Action* judgement(PlayerbotAI* botAI) { return new CastJudgementAction(botAI); }
+    static Action* holy_strike(PlayerbotAI* botAI) { return new CastHolyStrikeAction(botAI); }
     static Action* judgement_of_light(PlayerbotAI* botAI) { return new CastJudgementOfLightAction(botAI); }
     static Action* judgement_of_wisdom(PlayerbotAI* botAI) { return new CastJudgementOfWisdomAction(botAI); }
     static Action* divine_shield(PlayerbotAI* botAI) { return new CastDivineShieldAction(botAI); }

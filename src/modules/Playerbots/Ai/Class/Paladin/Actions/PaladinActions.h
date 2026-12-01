@@ -19,6 +19,10 @@ BUFF_ACTION(CastSealOfCommandAction, "seal of command");
 
 // judgements
 SPELL_ACTION(CastJudgementAction, "judgement");
+// Classic 1.60 retribution strike (678 line, V2 Apl_Classic_Paladin kRetRules): weapon damage
+// plus holy damage on its own cooldown; the rank-8 cast costs 215 mana, hence the mana gate in
+// CastHolyStrikeAction::isUseful.
+SPELL_ACTION(CastHolyStrikeAction, "holy strike");
 
 SPELL_ACTION(CastJudgementOfLightAction, "judgement of light");
 SPELL_ACTION(CastJudgementOfWisdomAction, "judgement of wisdom");

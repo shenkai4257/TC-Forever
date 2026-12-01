@@ -12,8 +12,7 @@ class TankPaladinStrategyActionNodeFactory : public NamedObjectFactory<ActionNod
 public:
     TankPaladinStrategyActionNodeFactory()
     {
-        creators["seal of corruption"] = &seal_of_corruption;
-        creators["seal of vengeance"] = &seal_of_vengeance;
+        creators["seal of fury"] = &seal_of_fury;
         creators["seal of command"] = &seal_of_command;
         creators["hand of reckoning"] = &hand_of_reckoning;
         creators["taunt spell"] = &hand_of_reckoning;
@@ -25,24 +24,17 @@ private:
         return new ActionNode(
             "seal of command",
             /*P*/ {},
-            /*A*/ { NextAction("seal of corruption") },
+            /*A*/ { NextAction("seal of righteousness") },
             /*C*/ {}
         );
     }
-    static ActionNode* seal_of_corruption([[maybe_unused]] PlayerbotAI* botAI)
+    // Classic 1.60 tank seal is Seal of Fury (1311649 line, V2 Apl_Classic_Paladin TankSeal): holy
+    // damage per swing, half of it absorbed while a shield is up, its Judgement taunts. Falls back to
+    // Seal of Righteousness; Seal of Vengeance / Corruption do not exist in this client.
+    static ActionNode* seal_of_fury([[maybe_unused]] PlayerbotAI* botAI)
     {
         return new ActionNode(
-            "seal of corruption",
-            /*P*/ {},
-            /*A*/ { NextAction("seal of vengeance") },
-            /*C*/ {}
-        );
-    }
-
-    static ActionNode* seal_of_vengeance([[maybe_unused]] PlayerbotAI* botAI)
-    {
-        return new ActionNode(
-            "seal of vengeance",
+            "seal of fury",
             /*P*/ {},
             /*A*/ { NextAction("seal of righteousness") },
             /*C*/ {}
@@ -68,11 +60,13 @@ TankPaladinStrategy::TankPaladinStrategy(PlayerbotAI* botAI) : GenericPaladinStr
 std::vector<NextAction> TankPaladinStrategy::getDefaultActions()
 {
         return {
-        NextAction("seal of command", 0.90f),
-        NextAction("judgement", 0.80f),
-        NextAction("consecration", 0.70f),
-        NextAction("exorcism", 0.60f),
-        NextAction("hammer of wrath", 0.50f),
+        // Classic 1.60 order (V2 Apl_Classic_Paladin kTankRules): Seal of Fury > Judgement (its
+        // Judgement taunts) > Hammer of the Righteous > Shield of Righteousness > Consecration.
+        NextAction("seal of fury", 0.90f),
+        NextAction("judgement", 0.85f),
+        NextAction("hammer of the righteous", 0.75f),
+        NextAction("shield of righteousness", 0.70f),
+        NextAction("consecration", 0.60f),
         NextAction("melee", 0.10f),
     };
 }
@@ -85,7 +79,7 @@ void TankPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         new TriggerNode(
             "seal",
             {
-                NextAction("seal of corruption", ACTION_HIGH)
+                NextAction("seal of fury", ACTION_HIGH)
             }
         )
     );
@@ -118,7 +112,9 @@ void TankPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         new TriggerNode(
             "lose aggro",
             {
-                NextAction("hand of reckoning", ACTION_HIGH + 7)
+                // Classic 1.60 paladin has no taunt (Hand of Reckoning / Righteous Defense do not
+                // exist here): stun the loose mob instead, the way V2 uses Hammer of Justice.
+                NextAction("hammer of justice", ACTION_HIGH + 7)
             }
         )
     );

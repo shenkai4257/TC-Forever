@@ -90,12 +90,16 @@ DpsPaladinStrategy::DpsPaladinStrategy(PlayerbotAI* botAI) : GenericPaladinStrat
 
 std::vector<NextAction> DpsPaladinStrategy::getDefaultActions()
 {
+    // Classic 1.60 order (V2 Apl_Classic_Paladin kRetRules): Seal of Command > Judgement > Holy
+    // Strike (the retribution nuke of this client) > Hammer of Wrath as the sub-20% finisher >
+    // Consecration. Exorcism only pays off against undead/demon targets, so the "art of war" /
+    // undead triggers keep it off the filler line.
         return {
         NextAction("seal of command", 0.90f),
-        NextAction("judgement", 0.80f),
-        NextAction("consecration", 0.70f),
-        NextAction("exorcism", 0.60f),
-        NextAction("hammer of wrath", 0.50f),
+        NextAction("judgement", 0.85f),
+        NextAction("holy strike", 0.80f),
+        NextAction("hammer of wrath", 0.70f),
+        NextAction("consecration", 0.60f),
         NextAction("melee", 0.10f),
     };
 }
