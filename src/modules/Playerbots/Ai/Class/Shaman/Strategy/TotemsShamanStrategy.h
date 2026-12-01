@@ -190,9 +190,13 @@ static const uint32 MANA_TIDE_TOTEM[] = {
 };
 static const size_t MANA_TIDE_TOTEM_COUNT = sizeof(MANA_TIDE_TOTEM) / sizeof(uint32);
 
-// Wrath of Air Totem
+// Air-slot totem of the shaman strategies ("wrath of air" key). Classic 1.60 has no Wrath of Air
+// Totem (3738 is a later expansion spell, so the old id never matched a learned spell); the air slot
+// is Grace of Air Totem (8835 line), highest rank first like the other arrays.
 static const uint32 WRATH_OF_AIR_TOTEM[] = {
-    3738  // Rank 1
+    25359,  // Rank 3
+    10627,  // Rank 2
+    8835    // Rank 1
 };
 static const size_t WRATH_OF_AIR_TOTEM_COUNT = sizeof(WRATH_OF_AIR_TOTEM) / sizeof(uint32);
 
