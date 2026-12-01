@@ -36,6 +36,16 @@ public:
     bool IsActive() override;
 };
 
+// Classic 1.60 ranged dead zone: shots fail OUT_OF_RANGE closer than the shot's minimum range
+// (8 yards-ish from the client range table, V2 Apl_Classic_Hunter rule 2 backs out to min+4 yd).
+class EnemyInRangedDeadZoneTrigger : public Trigger
+{
+public:
+    EnemyInRangedDeadZoneTrigger(PlayerbotAI* botAI) : Trigger(botAI, "enemy in ranged dead zone", 1 * IN_MILLISECONDS) {}
+
+    bool IsActive() override;
+};
+
 class EnemyTooCloseForMeleeTrigger : public Trigger
 {
 public:

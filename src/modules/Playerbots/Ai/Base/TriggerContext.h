@@ -113,6 +113,7 @@ public:
         creators["enemy too close for spell"] = &TriggerContext::enemy_too_close_for_spell;
         creators["enemy too close for shoot"] = &TriggerContext::enemy_too_close_for_shoot;
         creators["enemy too close for auto shot"] = &TriggerContext::enemy_too_close_for_auto_shot;
+        creators["enemy in ranged dead zone"] = &TriggerContext::enemy_in_ranged_dead_zone;
         creators["enemy too close for melee"] = &TriggerContext::enemy_too_close_for_melee;
         creators["enemy is close"] = &TriggerContext::enemy_is_close;
         creators["enemy within melee"] = &TriggerContext::enemy_within_melee;
@@ -330,6 +331,7 @@ private:
     {
         return new EnemyTooCloseForAutoShotTrigger(botAI);
     }
+    static Trigger* enemy_in_ranged_dead_zone(PlayerbotAI* botAI) { return new EnemyInRangedDeadZoneTrigger(botAI); }
     static Trigger* enemy_too_close_for_shoot(PlayerbotAI* botAI) { return new EnemyTooCloseForShootTrigger(botAI); }
     static Trigger* enemy_too_close_for_melee(PlayerbotAI* botAI) { return new EnemyTooCloseForMeleeTrigger(botAI); }
     static Trigger* enemy_is_close(PlayerbotAI* botAI) { return new EnemyIsCloseTrigger(botAI); }

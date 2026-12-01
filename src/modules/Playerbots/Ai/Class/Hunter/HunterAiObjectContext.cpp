@@ -166,6 +166,7 @@ public:
         creators["scare beast on cc"] = &HunterAiObjectContextInternal::scare_beast_on_cc;
         creators["tranquilizing shot"] = &HunterAiObjectContextInternal::tranquilizing_shot;
         creators["disengage"] = &HunterAiObjectContextInternal::disengage;
+        creators["kite out of dead zone"] = &HunterAiObjectContextInternal::kite_out_of_dead_zone;
         creators["immolation trap"] = &HunterAiObjectContextInternal::immolation_trap;
         creators["explosive trap"] = &HunterAiObjectContextInternal::explosive_trap;
         creators["intimidation"] = &HunterAiObjectContextInternal::intimidation;
@@ -212,6 +213,7 @@ private:
     static Action* mongoose_bite(PlayerbotAI* botAI) { return new CastMongooseBiteAction(botAI); }
     static Action* tranquilizing_shot(PlayerbotAI* botAI) { return new CastTranquilizingShotAction(botAI); }
     static Action* disengage(PlayerbotAI* botAI) { return new CastDisengageAction(botAI); }
+    static Action* kite_out_of_dead_zone(PlayerbotAI* botAI) { return new KiteOutOfDeadZoneAction(botAI); }
     static Action* immolation_trap(PlayerbotAI* botAI) { return new CastImmolationTrapAction(botAI); }
     static Action* explosive_trap(PlayerbotAI* botAI) { return new CastExplosiveTrapAction(botAI); }
     static Action* intimidation(PlayerbotAI* botAI) { return new CastIntimidationAction(botAI); }

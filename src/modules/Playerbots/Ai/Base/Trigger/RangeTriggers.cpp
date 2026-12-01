@@ -5,6 +5,7 @@
  */
 
 #include "RangeTriggers.h"
+#include "SpellMgr.h"
 #include "SpellHistory.h"
 #include "MoveSplineInit.h"
 #include "PlayerbotAIConfig.h"
@@ -49,6 +50,27 @@ bool EnemyTooCloseForSpellTrigger::IsActive()
 
     //     return ServerFacade::instance().IsDistanceLessOrEqualThan(targetDistance, (sPlayerbotAIConfig.TooCloseDistance +
     //     combatReach / 2));
+}
+
+bool EnemyInRangedDeadZoneTrigger::IsActive()
+{
+    if (bot->GetClass() != CLASS_HUNTER)
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsInWorld() || !target->IsAlive())
+        return false;
+
+    // Auto Shot (75) carries the ranged minimum range in its own range entry.
+    SpellInfo const* shot = sSpellMgr->GetSpellInfo(75, DIFFICULTY_NONE);
+    if (!shot)
+        return false;
+
+    float const minRange = shot->GetMinRange();
+    if (minRange <= 0.0f)
+        return false;
+
+    return bot->GetExactDist(target) < minRange + 0.5f;
 }
 
 bool EnemyTooCloseForAutoShotTrigger::IsActive()

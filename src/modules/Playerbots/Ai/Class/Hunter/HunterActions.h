@@ -11,6 +11,7 @@
 #include "Event.h"
 #include "GenericSpellActions.h"
 #include "Unit.h"
+#include "MovementActions.h"
 
 class PlayerbotAI;
 class Unit;
@@ -91,6 +92,15 @@ public:
         CastBuffSpellAction(botAI, "readiness") {}
 };
 
+// Classic 1.60 ranged dead zone (V2 Apl_Classic_Hunter rule 2): back out to ~min range + 4 yd so
+// ranged shots come back up. Gated by the "enemy in ranged dead zone" trigger.
+class KiteOutOfDeadZoneAction : public MovementAction
+{
+public:
+    KiteOutOfDeadZoneAction(PlayerbotAI* botAI) : MovementAction(botAI, "kite out of dead zone") {}
+
+    bool Execute(Event /*event*/) override;
+};
 class CastDisengageAction : public CastSpellAction
 {
 public:

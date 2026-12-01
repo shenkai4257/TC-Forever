@@ -80,6 +80,9 @@ void GenericHunterStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
                                                                NextAction("mongoose bite", 22.0f),
                                                                NextAction("wing clip", 21.0f) }));
 
+    // Classic 1.60: inside the 8-yard dead zone shots fail OUT_OF_RANGE - back out first
+    // (V2 Apl_Classic_Hunter rule 2). Owns the movement; Disengage/other shocks stay below.
+    triggers.push_back(new TriggerNode("enemy in ranged dead zone", { NextAction("kite out of dead zone", 36.0f) }));
     triggers.push_back(new TriggerNode("enemy too close for auto shot", { NextAction("disengage", 35.0f),
                                                                           NextAction("flee", 34.0f) }));
 }

@@ -114,6 +114,15 @@ bool CastAutoShotAction::isPossible()
     return bot->GetWeaponForAttack(RANGED_ATTACK, true) != nullptr;
 }
 
+bool KiteOutOfDeadZoneAction::Execute(Event /*event*/)
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target)
+        return false;
+
+    return MoveAway(target, 12.0f, true);
+}
+
 bool CastDisengageAction::Execute(Event event)
 {
     Unit* target = AI_VALUE(Unit*, "current target");
