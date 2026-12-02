@@ -289,13 +289,51 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bot->GetSession()->isLogingOut() || bot->IsDuringRemoveFromWorld())
         return;
 
+    // NOTE: do not re-assert combat from a victim here. Having a victim only means "the bot wants to
+    // attack this unit" (it can be a target 40 yd away that it is still running towards), so calling
+    // SetInCombatWith(victim) made the bot enter combat on its own, long before the mob ever noticed
+    // it. Combat state must come from the server side (the creature engaging the bot), which is what
+    // Spell.cpp's suppression gate now leaves intact.
+
     // A real client sends CMSG_SET_SHEATHED when a fight starts, which is what makes its client
     // draw the weapon and keep it out for the whole fight. A bot has no client, so its sheath stayed
     // UNARMED: the weapon showed up only inside the attack animation and vanished the instant the
     // target died. Draw it like a player would. The core already sheathes bots again 3 s after the
     // fight (Player::Update, bot branch), so only the draw is missing here.
-    if (bot->GetSheath() == SHEATH_STATE_UNARMED && bot->IsInCombat() && bot->GetVictim())
-        bot->SetSheath(IsMelee(bot) ? SHEATH_STATE_MELEE : SHEATH_STATE_RANGED);
+    // Draw the weapon the moment the bot is in combat - not only once it has a victim. A bot pulled
+    // into combat by an attacker that it has not targeted yet still stands in the unarmed idle pose,
+    // which is what the owner kept seeing mid-fight. A real client only needs the combat flag for
+    // this, so bind the draw to IsInCombat() alone.
+    if (bot->IsInCombat())
+    {
+        // Three cases, not two: melee draws its weapon, a hunter draws the bow at range but swaps to
+        // the melee weapon when the target closes in (the client does that by itself, a bot has to
+        // follow its own distance to the victim), and a caster has no ranged weapon to draw at all -
+        // SHEATH_STATE_RANGED on a mage would show a wand stance nobody asked for, so casters stay
+        // UNARMED. Judge the melee case by class/spec, not by the loaded strategy set: a paladin
+        // combat engine also carries support strategies tagged STRATEGY_TYPE_RANGED, which made
+        // IsMelee() report false on a sword-and-shield tank. Compare against the wanted state as well
+        // so a stance already set wrong gets corrected instead of kept.
+        bool const meleeWeapon = IsMelee(bot, true);
+        Unit* const victim = bot->GetVictim();
+        SheathState wanted;
+        if (meleeWeapon)
+            wanted = SHEATH_STATE_MELEE;
+        else if (bot->GetClass() == CLASS_HUNTER)
+            wanted = (victim && bot->IsWithinMeleeRange(victim)) ? SHEATH_STATE_MELEE : SHEATH_STATE_RANGED;
+        else
+        {
+            // Caster: a wand shot ("shoot", the out-of-mana fallback in the class strategies) runs
+            // through CURRENT_AUTOREPEAT_SPELL and needs the wand drawn; plain casting keeps the
+            // weapon sheathed, like a client.
+            wanted = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) ? SHEATH_STATE_RANGED : SHEATH_STATE_UNARMED;
+        }
+
+        if (bot->GetSheath() != wanted)
+        {
+            bot->SetSheath(wanted);
+        }
+    }
 
     // Same reason, two halves. A client feeds its position to the server with every movement packet,
     // and that is what refreshes the liquid status; a bot never sends one, so its status stayed at
@@ -1598,6 +1636,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
     // lastSpell.id = 0;
 }
 
+
 void PlayerbotAI::HandleMasterIncomingPacket(WorldPacket const& packet)
 {
     masterIncomingPacketHandlers.AddPacket(packet);
@@ -1744,15 +1783,15 @@ void PlayerbotAI::DoNextAction(bool min)
         // SetStandState is idempotent state-wise, but every call sends a packet.
         if (master->IsSitState())
         {
-
             if (!bot->isMoving() && distance < 10.0f && !bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_SIT);
         }
         else
         {
-
             if (!bot->IsStandState() && !seatedForRecovery)
+            {
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
+            }
         }
     }
     else if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
@@ -2198,6 +2237,7 @@ bool PlayerbotAI::IsMovementImpaired(Unit* unit)
     return unit && (unit->HasAuraType(SPELL_AURA_MOD_ROOT) || unit->HasUnitState(UNIT_STATE_ROOT) || unit->GetSpeedRate(MOVE_RUN) < 1.0f);
 }
 
+
 int32 PlayerbotAI::GetGroupSlotIndex(Player* player)
 {
     Group* group = bot->GetGroup();
@@ -2223,6 +2263,9 @@ int32 PlayerbotAI::GetGroupSlotIndex(Player* player)
     }
     return 0;
 }
+
+
+
 
 bool PlayerbotAI::IsTank(Player* player, bool bySpec)
 {
@@ -2391,6 +2434,7 @@ bool PlayerbotAI::IsExplicitMainTank(Player* player)
     return false;
 }
 
+
 uint32 PlayerbotAI::GetGroupTankNum(Player* player)
 {
     Group* group = player->GetGroup();
@@ -2411,6 +2455,7 @@ uint32 PlayerbotAI::GetGroupTankNum(Player* player)
 
     return result;
 }
+
 
 // If true, indexLivingOnly excludes dead group members from the index, meaning living members shift
 // up to fill the gap. Example: if assist tank 0 dies, then assist tank 1 becomes assist tank 0.
@@ -2624,6 +2669,7 @@ std::vector<Player*> PlayerbotAI::GetRealPlayersInGroup()
 
     return members;
 }
+
 
 bool PlayerbotAI::SayToGuild(std::string const& msg)
 {
@@ -4032,12 +4078,14 @@ bool PlayerbotAI::IsInVehicle(bool canControl, bool canCast, bool canAttack, boo
     return false;
 }
 
+
 void PlayerbotAI::RemoveAura(std::string const name)
 {
     uint32 spellid = aiObjectContext->GetValue<uint32>("spell id", name)->Get();
     if (spellid && bot->HasAura(spellid))
         bot->RemoveAurasDueToSpell(spellid);
 }
+
 
 bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string const spell)
 {
@@ -5855,6 +5903,7 @@ bool PlayerbotAI::IsInRealGuild()
 
 void PlayerbotAI::QueueChatResponse(const ChatQueuedReply chatReply) { chatReplies.push_back(std::move(chatReply)); }
 
+
 // A custom CanEquipItem (remove AutoUnequipOffhand in FindEquipSlot to prevent unequip on `item usage` calculation)
 InventoryResult PlayerbotAI::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading) const
 {
@@ -6304,6 +6353,8 @@ bool PlayerbotAI::StarterLevelDistanceCheck(Player* player, WorldLocation const&
     return dis <= bound;
 }
 
+
+
 std::set<uint32> PlayerbotAI::GetAllCurrentQuestIds()
 {
     std::set<uint32> result;
@@ -6321,6 +6372,7 @@ std::set<uint32> PlayerbotAI::GetAllCurrentQuestIds()
 
     return result;
 }
+
 
 void PlayerbotAI::RecordQuestAccepted(uint32 questId)
 {
