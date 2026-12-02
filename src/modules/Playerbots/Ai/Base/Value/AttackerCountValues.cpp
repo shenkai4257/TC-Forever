@@ -132,3 +132,47 @@ Unit* BalancePercentValue::GetTarget()
     AiObjectContext* ctx = AiObject::context;
     return ctx->GetValue<Unit*>(qualifier)->Get();
 }
+
+Unit* AttackerWithoutAggroValue::Calculate()
+{
+    GuidVector attackers = context->GetValue<GuidVector>("attackers")->Get();
+    // The selected target has its own trigger ("lose aggro" + taunt). Excluding it here keeps the
+    // two apart: that one reclaims the mob already under the crosshair, this one finds the mob the
+    // tank is not even looking at.
+    Unit* currentTarget = context->GetValue<Unit*>("current target")->Get();
+    Unit* best = nullptr;
+    float bestDistance = std::numeric_limits<float>::max();
+    bool bestEngaged = false;
+
+    for (ObjectGuid const guid : attackers)
+    {
+        Unit* unit = botAI->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || !unit->IsInWorld())
+            continue;
+
+        if (currentTarget && unit->GetGUID() == currentTarget->GetGUID())
+            continue;
+
+        // Already on this tank - nothing to reclaim.
+        if (unit->GetVictim() && unit->GetVictim()->GetGUID() == bot->GetGUID())
+            continue;
+
+        float const distance = bot->GetDistance(unit);
+        if (distance > sPlayerbotAIConfig.SightDistance)
+            continue;
+
+        // A mob that is already chewing on another group member is the expensive one; a mob that
+        // merely entered combat and picked nobody yet can wait, so engaged mobs win first and the
+        // nearest one wins inside each class.
+        Unit* victim = unit->GetVictim();
+        bool const engaged = victim && victim->IsAlive();
+        if ((engaged && !bestEngaged) || (engaged == bestEngaged && distance < bestDistance))
+        {
+            best = unit;
+            bestDistance = distance;
+            bestEngaged = engaged;
+        }
+    }
+
+    return best;
+}

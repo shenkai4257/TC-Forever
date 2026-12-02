@@ -68,7 +68,11 @@ void GenericHunterStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("low health", { NextAction("deterrence", 35.0f) }));
     triggers.push_back(new TriggerNode("concussive shot on snare target", { NextAction("concussive shot", 20.0f) }));
     triggers.push_back(new TriggerNode("medium threat", { NextAction("feign death", 35.0f) }));
-    triggers.push_back(new TriggerNode("hunters pet medium health", { NextAction("mend pet", 22.0f) }));
+    // Mend Pet is a five second channel, and a channel blocks every other spell: while the bot was
+    // healing its pet at "medium health" (below MediumHealth, 60% by default) all shots came back
+    // with "failed because has current channeled spell" - 228 refusals of Serpent Sting and 126 of
+    // Arcane Shot on a single pet pull. Tanks of the pet world heal it when it is actually hurt, so
+    // only the low-health entry stays (below 40%); the pet is not going to die in between.
     triggers.push_back(new TriggerNode("hunters pet low health", { NextAction("mend pet", 21.0f) }));
 
     // Dispel Triggers

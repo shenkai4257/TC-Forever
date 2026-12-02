@@ -70,6 +70,7 @@
 #include "PartyMemberToResurrect.h"
 #include "PartyMemberValue.h"
 #include "PartyMemberWithoutAuraValue.h"
+#include "PartyMemberWithoutBlessingValue.h"
 #include "PartyMemberWithoutItemValue.h"
 #include "PetTargetValue.h"
 #include "PositionValue.h"
@@ -131,6 +132,7 @@ public:
         creators["nearest corpses"] = &ValueContext::nearest_corpses;
         creators["log level"] = &ValueContext::log_level;
         creators["party member without aura"] = &ValueContext::party_member_without_aura;
+        creators["party member without blessing"] = &ValueContext::party_member_without_blessing;
         creators["attacker without aura"] = &ValueContext::attacker_without_aura;
         creators["melee attacker without aura"] = &ValueContext::melee_attacker_without_aura;
         creators["party member to heal"] = &ValueContext::party_member_to_heal;
@@ -212,6 +214,7 @@ public:
 
         creators["balance"] = &ValueContext::balance;
         creators["attackers"] = &ValueContext::attackers;
+        creators["attacker without aggro"] = &ValueContext::attacker_without_aggro;
         creators["invalid target"] = &ValueContext::invalid_target;
         creators["mana save level"] = &ValueContext::mana_save_level;
         creators["combat"] = &ValueContext::combat;
@@ -353,6 +356,7 @@ private:
     static UntypedValue* invalid_target(PlayerbotAI* botAI) { return new InvalidTargetValue(botAI); }
     static UntypedValue* balance(PlayerbotAI* botAI) { return new BalancePercentValue(botAI); }
     static UntypedValue* attackers(PlayerbotAI* botAI) { return new AttackersValue(botAI); }
+    static UntypedValue* attacker_without_aggro(PlayerbotAI* botAI) { return new AttackerWithoutAggroValue(botAI); }
 
     static UntypedValue* position(PlayerbotAI* botAI) { return new PositionValue(botAI); }
     static UntypedValue* pos(PlayerbotAI* botAI) { return new SinglePositionValue(botAI); }
@@ -439,6 +443,10 @@ private:
     static UntypedValue* party_member_without_aura(PlayerbotAI* botAI)
     {
         return new PartyMemberWithoutAuraValue(botAI);
+    }
+    static UntypedValue* party_member_without_blessing(PlayerbotAI* botAI)
+    {
+        return new PartyMemberWithoutBlessingValue(botAI);
     }
     static UntypedValue* attacker_without_aura(PlayerbotAI* botAI) { return new AttackerWithoutAuraTargetValue(botAI); }
     static UntypedValue* melee_attacker_without_aura(PlayerbotAI* botAI)

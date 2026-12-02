@@ -44,11 +44,14 @@ CombatRogueStrategy::CombatRogueStrategy(PlayerbotAI* botAI) : GenericRogueStrat
 
 std::vector<NextAction> CombatRogueStrategy::getDefaultActions()
 {
+        // Client combat rotation starts on Backstab and keeps Slice and Dice up before the
+        // finisher (Data_ClassCombat.lua, ROGUE combat). Backstab self-skips without a dagger or
+        // from the front, so Sinister Strike stays the fallback.
         return {
         NextAction("slice and dice", 0.90f),
         NextAction("expose armor", 0.80f),
+        NextAction("backstab", 0.75f),
         NextAction("eviscerate", 0.70f),
-        NextAction("backstab", 0.60f),
         NextAction("sinister strike", 0.50f),
         NextAction("melee", 0.10f),
     };

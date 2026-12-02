@@ -16,11 +16,13 @@ DemonologyWarlockStrategy::DemonologyWarlockStrategy(PlayerbotAI* botAI) : Gener
 std::vector<NextAction> DemonologyWarlockStrategy::getDefaultActions()
 {
         // Classic 1.60 Demonology (V2 Apl_Classic_Warlock): same line as the generic warlock; the
-        // pet and Demonic Sacrifice are handled by the non-combat strategy.
+        // pet and Demonic Sacrifice are handled by the non-combat strategy. Drain Life fills
+        // between the DoTs in the client rotation (Data_ClassCombat.lua, WARLOCK demo).
         return {
         NextAction("corruption", 0.90f),
         NextAction("curse of agony", 0.80f),
         NextAction("immolate", 0.70f),
+        NextAction("drain life", 0.55f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };
@@ -40,14 +42,8 @@ void DemonologyWarlockStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
             }
         )
     );
-    triggers.push_back(
-        new TriggerNode(
-            "demonic empowerment",
-            {
-                NextAction("demonic empowerment", 28.0f)
-            }
-        )
-    );
+    // Demonic Empowerment does not exist in the 1.60 client (WotLK entry of the ported
+    // strategy), so its trigger was dead and removed.
 
     // Main DoT triggers for high uptime
     triggers.push_back(

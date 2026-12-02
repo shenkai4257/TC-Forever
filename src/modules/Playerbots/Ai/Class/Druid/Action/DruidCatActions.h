@@ -51,6 +51,14 @@ public:
     CastTigersFuryAction(PlayerbotAI* botAI) : CastBuffSpellAction(botAI, "tiger's fury") {}
 };
 
+// 1.60 cat talent active (spell 1322605, node entry of the Feral tab). The client rotation lists
+// it first on the feral line: keep it on cooldown (Data_ClassCombat.lua, DRUID feral).
+class CastShiftingPowerAction : public CastBuffSpellAction
+{
+public:
+    CastShiftingPowerAction(PlayerbotAI* botAI) : CastBuffSpellAction(botAI, "shifting power") {}
+};
+
 
 class CastRakeAction : public CastDebuffSpellAction
 {

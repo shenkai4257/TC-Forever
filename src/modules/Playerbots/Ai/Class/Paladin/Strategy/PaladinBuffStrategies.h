@@ -92,6 +92,19 @@ public:
     std::string const getName() override { return "bkings"; }
 };
 
+// Ported from the planB branch: every paladin hands out every blessing it can. A character holds
+// one blessing PER PALADIN (a second cast by the same paladin would overwrite its own), so each
+// paladin walks the list by priority and fills the first free slot on each target; other paladins
+// can then stack their own blessing on top (see PartyMemberWithoutBlessingValue).
+class PaladinBlessingStrategy : public Strategy
+{
+public:
+    PaladinBlessingStrategy(PlayerbotAI* botAI) : Strategy(botAI) {}
+
+    void InitTriggers(std::vector<TriggerNode*>& triggers) override;
+    std::string const getName() override { return "blessing"; }
+};
+
 class PaladinShadowResistanceStrategy : public Strategy
 {
 public:

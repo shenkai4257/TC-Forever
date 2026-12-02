@@ -31,6 +31,7 @@ void GenericPaladinNonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& tr
     if (specTab == PALADIN_TAB_PROTECTION || specTab == PALADIN_TAB_RETRIBUTION)
         triggers.push_back(new TriggerNode("often", { NextAction("apply stone", ACTION_IDLE + 1.0f) }));
 
-    triggers.push_back(new TriggerNode("blessing needed",
-        { NextAction("cast blessing", ACTION_NORMAL) }));
+    // The blessing planner ("blessing needed" -> "cast blessing") is no longer wired here: it never
+    // applied a blessing in live testing. The buff strategies (bwisdom/bmight/bsanc) hand out the
+    // blessings through PartyMemberWithoutBlessingValue instead.
 }

@@ -181,6 +181,18 @@ public:
     AvengingWrathTrigger(PlayerbotAI* botAI) : BoostTrigger(botAI, "avenging wrath") {}
 };
 
+// One trigger per blessing type: fires while some party member still misses that blessing (or any
+// blessing of ours). Kind is the spell name passed to the action, e.g. "blessing of kings".
+class BlessingOnPartyTrigger : public BuffOnPartyTrigger
+{
+public:
+    BlessingOnPartyTrigger(PlayerbotAI* botAI, std::string const blessing)
+        : BuffOnPartyTrigger(botAI, blessing, 2 * 2000) {}
+
+    Value<Unit*>* GetTargetValue() override;
+    bool IsActive() override;
+};
+
 class BlessingNeededTrigger : public Trigger
 {
 public:

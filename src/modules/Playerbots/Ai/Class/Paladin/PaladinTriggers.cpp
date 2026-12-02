@@ -68,3 +68,23 @@ bool NotSensingUndeadTrigger::IsActive()
 {
     return !botAI->HasAura("sense undead", bot);
 }
+
+Value<Unit*>* BlessingOnPartyTrigger::GetTargetValue()
+{
+    // "already blessed" covers both the normal and the greater variant: a character holds only one
+    // blessing, so the pair must be treated as the same slot.
+    std::string const qualifier = spell + ",greater " + spell;
+    return context->GetValue<Unit*>("party member without blessing", qualifier);
+}
+
+bool BlessingOnPartyTrigger::IsActive()
+{
+    // A low level bot that has not trained this blessing yet must stay quiet: otherwise the action
+    // runs, finds no spell id and logs an IMPOSSIBLE every buff cycle (live log 2026-12-02: level 3
+    // paladin spamming "blessing of might on party - IMPOSSIBLE"). The party value already ignores
+    // blessings we cannot cast, the spell id check is what keeps the trigger from firing at all.
+    if (!context->GetValue<uint32>("spell id", spell)->Get())
+        return false;
+
+    return BuffOnPartyTrigger::IsActive();
+}

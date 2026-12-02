@@ -20,6 +20,18 @@ public:
 BUFF_TRIGGER(BattleStanceTrigger, "battle stance");
 BUFF_TRIGGER(DefensiveStanceTrigger, "defensive stance");
 BUFF_TRIGGER(BerserkerStanceTrigger, "berserker stance");
+
+// Charge is usable out of combat only, and only from 8 to 25 yards (vanilla). It is the warrior's
+// pull opener, so nothing may enter combat before it: a bloodrage cast at the pull (empty rage bar)
+// or simply walking in takes charge away for the whole fight. In defensive stance the charge cast
+// check reports SPELL_FAILED_ONLY_SHAPESHIFT unless the Vanguard talent (1310317) is learned.
+class ChargeTrigger : public Trigger
+{
+public:
+    ChargeTrigger(PlayerbotAI* botAI) : Trigger(botAI, "charge") {}
+    bool IsActive() override;
+};
+
 BUFF_TRIGGER(ShieldBlockTrigger, "shield block");
 BUFF_TRIGGER(CommandingShoutTrigger, "commanding shout");
 DEBUFF_TRIGGER(DisarmDebuffTrigger, "disarm");
@@ -52,6 +64,25 @@ BOOST_TRIGGER(DeathWishTrigger, "death wish");
 BOOST_TRIGGER(RecklessnessTrigger, "recklessness");
 BUFF_TRIGGER(BloodthirstBuffTrigger, "bloodthirst");
 BUFF_TRIGGER(WhirlwindTrigger, "whirlwind");
+
+// Arms whirlwind dance. Whirlwind is Berserker Stance only, so an arms warrior parked in Battle
+// Stance (Charge, Overpower, Sweeping Strikes) never gets to cast it - the live log showed every
+// whirlwind attempt refused with SPELL_FAILED_ONLY_SHAPESHIFT. The dance swaps to Berserker Stance
+// while the Whirlwind is ready and swaps back the moment it is on cooldown, which keeps the
+// Battle-Stance-only abilities coming in between two whirlwinds.
+class WhirlwindDanceTrigger : public Trigger
+{
+public:
+    WhirlwindDanceTrigger(PlayerbotAI* botAI) : Trigger(botAI, "whirlwind dance") {}
+    bool IsActive() override;
+};
+
+class WhirlwindDanceReturnTrigger : public Trigger
+{
+public:
+    WhirlwindDanceReturnTrigger(PlayerbotAI* botAI) : Trigger(botAI, "whirlwind dance return") {}
+    bool IsActive() override;
+};
 BUFF_TRIGGER(BerserkerRageBuffTrigger, "berserker rage");
 INTERRUPT_HEALER_TRIGGER(ShieldBashInterruptEnemyHealerSpellTrigger, "shield bash");
 INTERRUPT_TRIGGER(ShieldBashInterruptSpellTrigger, "shield bash");

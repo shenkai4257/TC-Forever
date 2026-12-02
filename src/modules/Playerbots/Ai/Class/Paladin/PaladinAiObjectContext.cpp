@@ -12,6 +12,7 @@
 #include "OffhealRetPaladinStrategy.h"
 #include "PaladinActions.h"
 #include "PaladinBlessingAction.h"
+#include "PaladinBlessingPartyAction.h"
 #include "PaladinBuffStrategies.h"
 #include "PaladinPullStrategy.h"
 #include "PaladinTriggers.h"
@@ -75,6 +76,7 @@ public:
         creators["bwisdom"] = &PaladinBuffStrategyFactoryInternal::bwisdom;
         creators["bmight"] = &PaladinBuffStrategyFactoryInternal::bmight;
         creators["bkings"] = &PaladinBuffStrategyFactoryInternal::bkings;
+        creators["blessing"] = &PaladinBuffStrategyFactoryInternal::blessing;
     }
 
 private:
@@ -82,6 +84,7 @@ private:
     static Strategy* bwisdom(PlayerbotAI* botAI) { return new PaladinBuffManaStrategy(botAI); }
     static Strategy* bmight(PlayerbotAI* botAI) { return new PaladinBuffDpsStrategy(botAI); }
     static Strategy* bkings(PlayerbotAI* botAI) { return new PaladinBuffStatsStrategy(botAI); }
+    static Strategy* blessing(PlayerbotAI* botAI) { return new PaladinBlessingStrategy(botAI); }
 };
 
 class PaladinCombatStrategyFactoryInternal : public NamedObjectContext<Strategy>
@@ -148,6 +151,9 @@ public:
 
         creators["avenging wrath"] = &PaladinTriggerFactoryInternal::avenging_wrath;
         creators["blessing needed"] = &PaladinTriggerFactoryInternal::blessing_needed;
+        creators["blessing of might on party"] = &PaladinTriggerFactoryInternal::blessing_of_might_on_party;
+        creators["blessing of wisdom on party"] = &PaladinTriggerFactoryInternal::blessing_of_wisdom_on_party;
+        creators["blessing of kings on party"] = &PaladinTriggerFactoryInternal::blessing_of_kings_on_party;
     }
 
 private:
@@ -207,6 +213,18 @@ private:
     static Trigger* blessing_needed(PlayerbotAI* botAI)
     {
         return new BlessingNeededTrigger(botAI);
+    }
+    static Trigger* blessing_of_might_on_party(PlayerbotAI* botAI)
+    {
+        return new BlessingOnPartyTrigger(botAI, "blessing of might");
+    }
+    static Trigger* blessing_of_wisdom_on_party(PlayerbotAI* botAI)
+    {
+        return new BlessingOnPartyTrigger(botAI, "blessing of wisdom");
+    }
+    static Trigger* blessing_of_kings_on_party(PlayerbotAI* botAI)
+    {
+        return new BlessingOnPartyTrigger(botAI, "blessing of kings");
     }
 };
 
@@ -280,6 +298,9 @@ public:
         creators["cancel divine sacrifice"] = &PaladinAiObjectContextInternal::cancel_divine_sacrifice;
         creators["hand of freedom on party"] = &PaladinAiObjectContextInternal::hand_of_freedom_on_party;
         creators["cast blessing"] = &PaladinAiObjectContextInternal::cast_blessing;
+        creators["blessing of might on party"] = &PaladinAiObjectContextInternal::blessing_of_might_on_party;
+        creators["blessing of wisdom on party"] = &PaladinAiObjectContextInternal::blessing_of_wisdom_on_party;
+        creators["blessing of kings on party"] = &PaladinAiObjectContextInternal::blessing_of_kings_on_party;
     }
 
 private:
@@ -358,6 +379,9 @@ private:
     static Action* cancel_divine_sacrifice(PlayerbotAI* botAI) { return new CastCancelDivineSacrificeAction(botAI); }
     static Action* hand_of_freedom_on_party(PlayerbotAI* botAI) { return new CastHandOfFreedomOnPartyAction(botAI); }
     static Action* cast_blessing(PlayerbotAI* botAI) { return new CastBlessingAction(botAI); }
+    static Action* blessing_of_might_on_party(PlayerbotAI* botAI) { return new CastBlessingOnPartyAction(botAI, "blessing of might"); }
+    static Action* blessing_of_wisdom_on_party(PlayerbotAI* botAI) { return new CastBlessingOnPartyAction(botAI, "blessing of wisdom"); }
+    static Action* blessing_of_kings_on_party(PlayerbotAI* botAI) { return new CastBlessingOnPartyAction(botAI, "blessing of kings"); }
 };
 
 SharedNamedObjectContextList<Strategy> PaladinAiObjectContext::sharedStrategyContexts;

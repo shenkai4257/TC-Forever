@@ -321,6 +321,12 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             break;
 
         case CLASS_PALADIN:
+            // planB: every paladin hands out every blessing it can (a character carries only one,
+            // so the bot fills whatever slot is free; priority lives in PaladinBlessingStrategy).
+            // Enabled in both engines on purpose: buffing happens out of combat (only the non
+            // combat engine is evaluated then), but re-buffing/refreshing in combat is legal in
+            // 1.60 and while fighting only the combat engine runs.
+            engine->addStrategy("blessing", false);
             if (tab == PALADIN_TAB_PROTECTION)
                 engine->addStrategiesNoInit("prot", "tank assist", "pull", "pull back", "bthreat", "barmor", "cure", nullptr);
             else if (tab == PALADIN_TAB_HOLY)
@@ -457,6 +463,10 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             nonCombatEngine->addStrategiesNoInit("dps assist", "cure", "rshadow", nullptr);
             break;
         case CLASS_PALADIN:
+            // Same blessing strategy as the combat engine, and here it is the only one that runs
+            // while the bot is out of combat (the old "paladins never buff" bug was this strategy
+            // being wired to the combat engine only).
+            nonCombatEngine->addStrategy("blessing", false);
             if (tab == PALADIN_TAB_PROTECTION)
                 nonCombatEngine->addStrategiesNoInit("bthreat", "tank assist", "pull", "barmor", nullptr);
             else if (tab == PALADIN_TAB_HOLY)

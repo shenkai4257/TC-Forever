@@ -15,9 +15,12 @@ HealPaladinStrategy::HealPaladinStrategy(PlayerbotAI* botAI) : GenericPaladinStr
 
 std::vector<NextAction> HealPaladinStrategy::getDefaultActions()
 {
+        // Client holy rotation opens on Seal of Righteousness and keeps Holy Strike in the line
+        // (Data_ClassCombat.lua, PALADIN holy).
         return {
-        NextAction("seal of command", 0.90f),
+        NextAction("seal of righteousness", 0.90f),
         NextAction("judgement", 0.80f),
+        NextAction("holy strike", 0.75f),
         NextAction("consecration", 0.70f),
         NextAction("exorcism", 0.60f),
         NextAction("hammer of wrath", 0.50f),
@@ -37,14 +40,8 @@ void HealPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
-    triggers.push_back(
-        new TriggerNode(
-            "medium mana",
-            {
-                NextAction("divine illumination", ACTION_HIGH + 2)
-            }
-        )
-    );
+    // Divine Illumination has no spell in the 1.60 client (WotLK entry), so the medium-mana
+    // trigger that cast it was dead and removed.
     triggers.push_back(
         new TriggerNode(
             "low mana",

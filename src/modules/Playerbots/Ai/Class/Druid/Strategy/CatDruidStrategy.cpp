@@ -90,10 +90,14 @@ std::vector<NextAction> CatDruidStrategy::getDefaultActions()
 {
         return {
         NextAction("tiger's fury", 0.90f),
+        // Client feral rotation lists Shifting Power first and keeps it on cooldown; swipe joins
+        // the cat line for the multi-target case (Data_ClassCombat.lua, DRUID feral).
+        NextAction("shifting power", 0.85f),
         NextAction("rip", 0.80f),
         NextAction("ferocious bite", 0.70f),
         NextAction("rake", 0.60f),
         NextAction("shred", 0.50f),
+        NextAction("swipe (cat)", 0.45f),
         NextAction("claw", 0.40f),
         NextAction("melee", 0.10f),
     };
@@ -154,13 +158,7 @@ void CatDruidStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
-    triggers.push_back(
-        new TriggerNode(
-            "combo points 5 available", {
-                NextAction("maim", 23.0f)
-            }
-        )
-    );
+    // Maim is a WotLK finisher without a spell in the 1.60 client, so its trigger was dead.
     triggers.push_back(
         new TriggerNode(
             "ferocious bite execute", {

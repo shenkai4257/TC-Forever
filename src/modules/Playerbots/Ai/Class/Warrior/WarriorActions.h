@@ -64,6 +64,9 @@ MELEE_ACTION(CastMockingBlowAction, "mocking blow");
 
 // arms talents
 MELEE_ACTION(CastMortalStrikeAction, "mortal strike");
+// 1.60 client arms strike (spell 1310222): a rage-free filler the client rotation lists right
+// under Overpower, ahead of Slam and Heroic Strike (DungeonsForeverClass Data_ClassCombat.lua).
+MELEE_ACTION(CastSpearingStrikeAction, "spearing strike");
 BUFF_ACTION(CastSweepingStrikesAction, "sweeping strikes");
 
 // fury

@@ -83,6 +83,9 @@ std::vector<NextAction> ArmsWarriorStrategy::getDefaultActions()
         NextAction("execute", ACTION_DEFAULT + 0.9f),
         NextAction("sweeping strikes", ACTION_DEFAULT + 0.8f),
         NextAction("overpower", ACTION_DEFAULT + 0.7f),
+        // Client rotation places the 1.60 arms filler Spearing Strike (spell 1310222) under
+        // Overpower, ahead of Slam and Heroic Strike (Data_ClassCombat.lua, WARRIOR arms).
+        NextAction("spearing strike", ACTION_DEFAULT + 0.65f),
         NextAction("mortal strike", ACTION_DEFAULT + 0.6f),
         NextAction("whirlwind", ACTION_DEFAULT + 0.5f),
         NextAction("thunder clap", ACTION_DEFAULT + 0.4f),
@@ -96,20 +99,34 @@ void ArmsWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     GenericWarriorStrategy::InitTriggers(triggers);
 
+    // Charge: out of combat, 8-25 yards (see ChargeTrigger). "enemy out of melee" fired in combat
+    // and at any distance, where the cast is always refused.
     triggers.push_back(
         new TriggerNode(
-            "enemy out of melee",
+            "charge",
             {
                 NextAction("charge", ACTION_MOVE + 10)
             }
         )
     );
 
+    // Whirlwind dance replaces the flat "stay in Battle Stance" trigger: Whirlwind is Berserker
+    // Stance only, so the old entry left every Whirlwind refused (SPELL_FAILED_ONLY_SHAPESHIFT,
+    // 161 attempts in the live log). Keeping both would make the bot swap stances every tick.
     triggers.push_back(
         new TriggerNode(
-            "battle stance",
+            "whirlwind dance",
             {
-                NextAction("battle stance", ACTION_HIGH + 10)
+                NextAction("berserker stance", ACTION_HIGH + 11)
+            }
+        )
+    );
+
+    triggers.push_back(
+        new TriggerNode(
+            "whirlwind dance return",
+            {
+                NextAction("battle stance", ACTION_HIGH + 11)
             }
         )
     );

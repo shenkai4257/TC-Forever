@@ -107,9 +107,26 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     GenericWarriorStrategy::InitTriggers(triggers);
 
+    // A pack mob that peels off to the healer or a caster has to be reclaimed before any damage
+    // ability: the per-target "lose aggro" below only sees the selected target, so without this the
+    // tank never notices. Highest priority on purpose - above the taunt and shield block entries -
+    // because every second the mob spends on a cloth wearer is a second of healing taken from the
+    // tank. "attacker lost aggro" re-checks every other tick so the target does not flicker.
     triggers.push_back(
         new TriggerNode(
-            "enemy out of melee",
+            "attacker lost aggro",
+            {
+                NextAction("switch to attacker without aggro", ACTION_INTERRUPT + 2)
+            }
+        )
+    );
+
+    // Charge opens the pull: out of combat, 8-25 yards, and the only window in which it can be
+    // used at all (see ChargeTrigger). The old wiring hung it on "enemy out of melee", which also
+    // fires in combat and at any distance, so every attempt past the opener was refused.
+    triggers.push_back(
+        new TriggerNode(
+            "charge",
             {
                 NextAction("charge", ACTION_MOVE + 10)
             }

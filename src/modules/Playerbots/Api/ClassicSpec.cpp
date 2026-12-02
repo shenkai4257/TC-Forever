@@ -625,6 +625,40 @@ constexpr TalentEnglishName kTalentEnglishNames[] = {
     // English name, so the builds naming them were reported as "build talents not found".
     { 11222, "Arcane Focus", nullptr },      // definition 133103 / node entry 128296
     { 1290261, "Weaponmaster", nullptr },    // definition 135475 / node entry 130674
+    // the client spell names (hotfixes.spell_name), so FindTalent resolves the generated builds.
+    { 29787, "Focused Rage", nullptr },
+    { 400647, "Fingers of Frost", nullptr },
+    { 408248, "Eclipse", nullptr },
+    { 408498, "Maelstrom Weapon", nullptr },
+    { 412732, "Demonic Knowledge", nullptr },
+    { 417051, "Natural Reaction", nullptr },
+    { 425464, "Demonic Pact", nullptr },
+    { 426316, "Shadow and Flame", nullptr },
+    { 1223033, "Mindfulness", nullptr },
+    { 1223082, "Nature's Majesty", nullptr },
+    { 1223083, "Nature's Splendor", nullptr },
+    { 1223242, "Natural Instinct", nullptr },
+    { 1223755, "Focused Fire", nullptr },
+    { 1223987, "Rapid Recuperation", nullptr },
+    { 1225139, "Improved Mind Flay", nullptr },
+    { 1225214, "Demonic Energies", nullptr },
+    { 1235316, "Demonic Aegis", nullptr },
+    { 1289682, "Bloodthrill", nullptr },
+    { 1309631, "Living Spirit", nullptr },
+    { 1309950, "Devouring Contagion", nullptr },
+    { 1310076, "Early Demise", nullptr },
+    { 1310496, "Survivalist's Discipline", nullptr },
+    { 1310532, "Expose Prey", nullptr },
+    { 1310904, "Divine Precision", nullptr },
+    { 1311034, "Iron Creed", nullptr },
+    { 1311084, "Champion of the Light", nullptr },
+    { 1328550, "Boundless Light", nullptr },
+    { 1328569, "Holy Binding", nullptr },
+    { 1328621, "Bloom", nullptr },
+    { 1329256, "Blood Splatter", nullptr },
+    { 1329265, "Composure", nullptr },
+    { 1329284, "Flash of Steel", nullptr },
+    { 1329286, "Boot Knife", nullptr },
 };
 
 // old = the 1.12 spelling only (where it differs), else the 1.60 spelling

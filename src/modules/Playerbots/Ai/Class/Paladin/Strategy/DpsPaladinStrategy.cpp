@@ -93,13 +93,14 @@ std::vector<NextAction> DpsPaladinStrategy::getDefaultActions()
     // Classic 1.60 order (V2 Apl_Classic_Paladin kRetRules): Seal of Command > Judgement > Holy
     // Strike (the retribution nuke of this client) > Hammer of Wrath as the sub-20% finisher >
     // Consecration. Exorcism only pays off against undead/demon targets, so the "art of war" /
-    // undead triggers keep it off the filler line.
+    // undead triggers keep it off the filler line. The client ret rotation puts Consecration
+    // directly under Holy Strike (Data_ClassCombat.lua, PALADIN ret).
         return {
         NextAction("seal of command", 0.90f),
         NextAction("judgement", 0.85f),
         NextAction("holy strike", 0.80f),
+        NextAction("consecration", 0.78f),
         NextAction("hammer of wrath", 0.70f),
-        NextAction("consecration", 0.60f),
         NextAction("melee", 0.10f),
     };
 }
@@ -120,7 +121,9 @@ void DpsPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         new TriggerNode(
             "seal",
             {
-                NextAction("seal of corruption", ACTION_HIGH)
+                // Seal of Corruption is a WotLK seal with no spell in the 1.60 client; the ret
+                // seal there is Seal of Command.
+                NextAction("seal of command", ACTION_HIGH)
             }
         )
     );

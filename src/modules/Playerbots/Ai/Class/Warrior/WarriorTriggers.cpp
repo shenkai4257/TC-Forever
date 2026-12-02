@@ -10,8 +10,18 @@
 
 bool BloodrageBuffTrigger::IsActive()
 {
+    // In combat only. Bloodrage costs no target and produces rage, so at full health with an empty
+    // rage bar it fired on the pull - and entering combat that way takes Charge away (Charge needs
+    // the caster to be out of combat), leaving the tank to walk up to every pack. The pull has to
+    // start with a free Charge, which is also the only moment Charge can be used at all.
+    if (!bot->IsInCombat())
+        return false;
+
+    // It is a cooldown that hands out free rage (10 at once, 10 over 10 s), so it is wasted while
+    // the bar is nearly full but should not wait for it to drop under 20 either. V2 opens the same
+    // window at 70 (Apl_Classic_Warrior.cpp: ShouldBloodrage).
     return AI_VALUE2(uint8, "health", "self target") >= sPlayerbotAIConfig.MediumHealth &&
-           AI_VALUE2(uint8, "rage", "self target") < 20;
+           AI_VALUE2(uint8, "rage", "self target") < 70;
 }
 
 bool BattleShoutTrigger::IsActive()
@@ -68,4 +78,45 @@ bool BattleShoutTrigger::IsActive()
     }
 
     return true;
+}
+
+bool ChargeTrigger::IsActive()
+{
+    if (bot->IsInCombat())
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    float const distance = bot->GetExactDist(target);
+    return distance >= 8.0f && distance <= 25.0f;
+}
+
+bool WhirlwindDanceTrigger::IsActive()
+{
+    // Already in the stance the whirlwind needs: nothing to swap for.
+    if (botAI->HasAura("berserker stance", bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    // Only worth a stance swap (and its global cooldown) when the whirlwind will actually happen.
+    return botAI->CanCastSpell("whirlwind", target);
+}
+
+bool WhirlwindDanceReturnTrigger::IsActive()
+{
+    if (!botAI->HasAura("berserker stance", bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return true;
+
+    // Whirlwind went on cooldown (or ran out of rage): back to Battle Stance, where Charge,
+    // Overpower and Sweeping Strikes live.
+    return !botAI->CanCastSpell("whirlwind", target);
 }

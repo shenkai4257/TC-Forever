@@ -93,6 +93,7 @@ public:
 
         creators["tank assist"] = &TriggerContext::TankAssist;
         creators["lose aggro"] = &TriggerContext::LoseAggro;
+        creators["attacker lost aggro"] = &TriggerContext::AttackerLostAggro;
         creators["has aggro"] = &TriggerContext::HasAggro;
 
         creators["light aoe"] = &TriggerContext::LightAoe;
@@ -291,6 +292,7 @@ private:
     static Trigger* HasAreaDebuff(PlayerbotAI* botAI) { return new HasAreaDebuffTrigger(botAI); }
     static Trigger* combat_start(PlayerbotAI* botAI) { return new CombatStartTrigger(botAI); }
     static Trigger* LoseAggro(PlayerbotAI* botAI) { return new LoseAggroTrigger(botAI); }
+    static Trigger* AttackerLostAggro(PlayerbotAI* botAI) { return new AttackerLostAggroTrigger(botAI); }
     static Trigger* HasAggro(PlayerbotAI* botAI) { return new HasAggroTrigger(botAI); }
     static Trigger* LowHealth(PlayerbotAI* botAI) { return new LowHealthTrigger(botAI); }
     static Trigger* MediumHealth(PlayerbotAI* botAI) { return new MediumHealthTrigger(botAI); }

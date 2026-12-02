@@ -152,9 +152,12 @@ void MageAoeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
     if (tab == MAGE_TAB_ARCANE)
     {
-        triggers.push_back(new TriggerNode("flamestrike active and medium aoe", { NextAction("blizzard", 24.0f) }));
+        // Client rotation for the arcane tree: pre-cast Flamestrike, then channel Arcane Explosion
+        // (Data_ClassCombat.lua, MAGE arcane: "预读烈焰风暴后一直刷魔爆术").
+        triggers.push_back(new TriggerNode("flamestrike active and medium aoe", { NextAction("arcane explosion", 24.0f) }));
         triggers.push_back(new TriggerNode("medium aoe", {
                                                      NextAction("flamestrike", 23.0f),
+                                                     NextAction("arcane explosion", 22.5f),
                                                      NextAction("blizzard", 22.0f) }));
     }
     else if (tab == MAGE_TAB_FIRE)
@@ -163,7 +166,8 @@ void MageAoeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             new TriggerNode("medium aoe", {
                                       NextAction("blast wave", 38.0f),
                                       NextAction("flamestrike", 23.0f),
-                                      NextAction("blizzard", 22.0f) }));
+                                      NextAction("blizzard", 22.0f),
+                                      NextAction("arcane explosion", 21.5f) }));
 
         triggers.push_back(new TriggerNode("flamestrike active and medium aoe", { NextAction("blizzard", 24.0f) }));
         }
@@ -172,7 +176,8 @@ void MageAoeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         triggers.push_back(new TriggerNode("flamestrike active and medium aoe", { NextAction("blizzard", 24.0f) }));
         triggers.push_back(new TriggerNode("medium aoe", {
                                                      NextAction("flamestrike", 23.0f),
-                                                     NextAction("blizzard", 22.0f) }));
+                                                     NextAction("blizzard", 22.0f),
+                                                     NextAction("arcane explosion", 21.5f) }));
         triggers.push_back(new TriggerNode("light aoe", { NextAction("cone of cold", 21.0f) }));
     }
 }

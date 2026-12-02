@@ -16,12 +16,14 @@ AfflictionWarlockStrategy::AfflictionWarlockStrategy(PlayerbotAI* botAI) : Gener
 std::vector<NextAction> AfflictionWarlockStrategy::getDefaultActions()
 {
         // Classic 1.60 Affliction (V2 Apl_Classic_Warlock): the talent DoT sits between the bane
-        // and Immolate; Siphon Life self-skips when the talent is not learned.
+        // and Immolate; Siphon Life self-skips when the talent is not learned. Drain Life is the
+        // client rotation's filler after the DoTs go up (Data_ClassCombat.lua, WARLOCK affli).
         return {
         NextAction("corruption", 0.90f),
         NextAction("curse of agony", 0.85f),
         NextAction("siphon life", 0.80f),
         NextAction("immolate", 0.70f),
+        NextAction("drain life", 0.55f),
         NextAction("shadow bolt", 0.50f),
         NextAction("shoot", 0.40f),
     };

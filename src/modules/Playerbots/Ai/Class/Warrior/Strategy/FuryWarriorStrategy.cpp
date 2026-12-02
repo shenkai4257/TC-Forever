@@ -67,12 +67,14 @@ FuryWarriorStrategy::FuryWarriorStrategy(PlayerbotAI* botAI) : GenericWarriorStr
 std::vector<NextAction> FuryWarriorStrategy::getDefaultActions()
 {
     // Classic 1.60 order (V2 Apl_Classic_Warrior kDpsRules): execute > bloodthirst > whirlwind >
-    // thunder clap > rend > cleave > heroic strike.
+    // rend > cleave > heroic strike.
+    // Thunder Clap is gone from this list: it is Battle Stance only while a fury warrior lives in
+    // Berserker Stance, so every attempt was refused (113 in the live log). It stays in the arms
+    // list, where the bot is in Battle Stance anyway.
     return {
         NextAction("execute", ACTION_DEFAULT + 0.9f),
         NextAction("bloodthirst", ACTION_DEFAULT + 0.8f),
         NextAction("whirlwind", ACTION_DEFAULT + 0.7f),
-        NextAction("thunder clap", ACTION_DEFAULT + 0.5f),
         NextAction("rend", ACTION_DEFAULT + 0.4f),
         NextAction("cleave", ACTION_DEFAULT + 0.3f),
         NextAction("heroic strike", ACTION_DEFAULT + 0.2f),
@@ -84,9 +86,11 @@ void FuryWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     GenericWarriorStrategy::InitTriggers(triggers);
 
+    // Charge: out of combat, 8-25 yards (see ChargeTrigger). "enemy out of melee" fired in combat
+    // and at any distance, where the cast is always refused.
     triggers.push_back(
         new TriggerNode(
-            "enemy out of melee",
+            "charge",
             {
                 NextAction("charge", ACTION_MOVE + 9)
             }

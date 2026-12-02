@@ -142,6 +142,7 @@ public:
         creators["mend pet"] = &HunterAiObjectContextInternal::mend_pet;
         creators["revive pet"] = &HunterAiObjectContextInternal::revive_pet;
         creators["call pet"] = &HunterAiObjectContextInternal::call_pet;
+        creators["summon hawk"] = &HunterAiObjectContextInternal::summon_hawk;
         creators["black arrow"] = &HunterAiObjectContextInternal::black_arrow;
         creators["freezing trap"] = &HunterAiObjectContextInternal::freezing_trap;
         creators["rapid fire"] = &HunterAiObjectContextInternal::rapid_fire;
@@ -197,6 +198,7 @@ private:
     static Action* mend_pet(PlayerbotAI* botAI) { return new CastMendPetAction(botAI); }
     static Action* revive_pet(PlayerbotAI* botAI) { return new CastRevivePetAction(botAI); }
     static Action* call_pet(PlayerbotAI* botAI) { return new CastCallPetAction(botAI); }
+    static Action* summon_hawk(PlayerbotAI* botAI) { return new CastSummonHawkAction(botAI); }
     static Action* black_arrow(PlayerbotAI* botAI) { return new CastBlackArrowAction(botAI); }
     static Action* freezing_trap(PlayerbotAI* botAI) { return new CastFreezingTrap(botAI); }
     static Action* rapid_fire(PlayerbotAI* botAI) { return new CastRapidFireAction(botAI); }

@@ -118,6 +118,13 @@ bool LoseAggroTrigger::IsActive()
 
 bool HasAggroTrigger::IsActive() { return AI_VALUE2(bool, "has aggro", "current target"); }
 
+bool AttackerLostAggroTrigger::IsActive()
+{
+    // Players carry no threat, so taunting them only burns the cooldown ("lose aggro" guards the
+    // same way). The value itself already skips mobs whose victim is this bot.
+    return AI_VALUE(Unit*, "attacker without aggro") != nullptr;
+}
+
 bool BuffTrigger::IsActive()
 {
     Unit* target = GetTarget();

@@ -248,6 +248,15 @@ public:
     CastArcaneBlastAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "arcane blast") {}
 };
 
+// 1.60 arcane AoE filler (spell 1449 line). The client rotation of all three mage trees ends on
+// Arcane Explosion for multi-target pulls (Data_ClassCombat.lua, MAGE arcane/fire/frost).
+class CastArcaneExplosionAction : public CastSpellAction
+{
+public:
+    CastArcaneExplosionAction(PlayerbotAI* botAI) : CastSpellAction(botAI, "arcane explosion") {}
+    ActionThreatType getThreatType() override { return ActionThreatType::Aoe; }
+};
+
 class CastArcaneWrathAction : public CastSpellAction
 {
 public:

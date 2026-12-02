@@ -145,6 +145,18 @@ public:
     bool IsActive() override;
 };
 
+// One of the engaged mobs has turned away from the tank on to another group member. "lose aggro"
+// only looks at the selected target, which is why a pack mob peeling off to the healer used to go
+// unnoticed; this one looks across every attacker. Checked every other tick: switching targets on
+// a per-tick basis would make the tank flicker between mobs instead of building threat.
+class AttackerLostAggroTrigger : public Trigger
+{
+public:
+    AttackerLostAggroTrigger(PlayerbotAI* botAI) : Trigger(botAI, "attacker lost aggro", 2) {}
+
+    bool IsActive() override;
+};
+
 class HasAggroTrigger : public Trigger
 {
 public:

@@ -26,7 +26,10 @@ void GenericHunterNonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& tri
 
 void HunterPetStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode("no pet", { NextAction("call pet", 60.0f) }));
+    // Client rotation opens with Summon Hawk (Data_ClassCombat.lua, HUNTER bm); it is offered
+    // first and Call Pet stays the fallback for levels below 25 or when the hawk spell is unknown.
+    triggers.push_back(new TriggerNode("no pet", { NextAction("summon hawk", 61.0f),
+                                                    NextAction("call pet", 60.0f) }));
     triggers.push_back(new TriggerNode("has pet", { NextAction("toggle pet spell", 60.0f) }));
     triggers.push_back(new TriggerNode("new pet", { NextAction("set pet stance", 60.0f) }));
     triggers.push_back(new TriggerNode("pet not happy", { NextAction("feed pet", 60.0f) }));

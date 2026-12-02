@@ -206,3 +206,25 @@ bool AttackRtiTargetAction::isUseful()
 
     return true;
 }
+
+bool SwitchToAttackerWithoutAggroAction::isUseful()
+{
+    return AI_VALUE(Unit*, "attacker without aggro") != nullptr;
+}
+
+bool SwitchToAttackerWithoutAggroAction::Execute(Event /*event*/)
+{
+    Unit* target = AI_VALUE(Unit*, "attacker without aggro");
+    if (!target || !target->IsAlive())
+        return false;
+
+    context->GetValue<Unit*>("current target")->Set(target);
+
+    // A taunt is the cheapest way back: it turns the mob without a threat race. When the taunt is
+    // on cooldown, resisted or out of range, the target switch still stands - the damage rotation
+    // then builds threat on the mob, which is the "hit every mob a couple of times" half of the plan.
+    if (botAI->CanCastSpell("taunt", target))
+        botAI->CastSpell("taunt", target);
+
+    return true;
+}

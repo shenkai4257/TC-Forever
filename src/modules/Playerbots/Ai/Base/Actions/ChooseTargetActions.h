@@ -91,6 +91,22 @@ public:
     bool Execute(Event event) override;
 };
 
+// Takes the tank back to a mob that left it (see AttackerWithoutAggroValue): selects that mob and
+// taunts it when the taunt is ready. With taunt on cooldown the selection change alone is the
+// payload - the damage rotation then rebuilds threat on the mob that peeled off, which is what a
+// tank does while waiting for the taunt to come back.
+class SwitchToAttackerWithoutAggroAction : public Action
+{
+public:
+    SwitchToAttackerWithoutAggroAction(PlayerbotAI* botAI)
+        : Action(botAI, "switch to attacker without aggro")
+    {
+    }
+
+    bool Execute(Event event) override;
+    bool isUseful() override;
+};
+
 class TargetRequesterAction : public Action
 {
 public:

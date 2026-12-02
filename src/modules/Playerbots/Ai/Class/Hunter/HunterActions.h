@@ -193,6 +193,15 @@ public:
     CastCallPetAction(PlayerbotAI* botAI) : CastBuffSpellAction(botAI, "call pet") {}
 };
 
+// 1.60 client hunter summon (spell 1293241, learned at 25). The client rotation of every
+// hunter tree lists "Summon Hawk" ahead of the shots (Data_ClassCombat.lua, HUNTER bm), so it is
+// offered before Call Pet and self-skips below level 25 or when the spell is not learned.
+class CastSummonHawkAction : public CastBuffSpellAction
+{
+public:
+    CastSummonHawkAction(PlayerbotAI* botAI) : CastBuffSpellAction(botAI, "summon hawk") {}
+};
+
 class CastMendPetAction : public CastAuraSpellAction
 {
 public:

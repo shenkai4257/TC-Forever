@@ -43,10 +43,12 @@ private:
 
     static ActionNode* hand_of_reckoning([[maybe_unused]] PlayerbotAI* botAI)
     {
+        // Righteous Defense is a WotLK taunt without a spell in the 1.60 client (Hand of
+        // Reckoning is the taunt there), so no fallback is chained behind it.
         return new ActionNode(
             "hand of reckoning",
             /*P*/ {},
-            /*A*/ { NextAction("righteous defense") },
+            /*A*/ {},
             /*C*/ {}
         );
     }

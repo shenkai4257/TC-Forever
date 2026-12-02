@@ -91,8 +91,8 @@ void GenericShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     CombatStrategy::InitTriggers(triggers);
 
-    triggers.push_back(new TriggerNode("wind shear", { NextAction("wind shear", 23.0f), }));
-    triggers.push_back(new TriggerNode("wind shear on enemy healer", { NextAction("wind shear on enemy healer", 23.0f), }));
+    // Wind Shear does not exist in the 1.60 client: Earth Shock is the interrupt there and the
+    // elemental strategy already wires it (see ElementalShamanStrategy).
     triggers.push_back(new TriggerNode("purge", { NextAction("purge", ACTION_DISPEL), }));
     triggers.push_back(new TriggerNode("new pet", { NextAction("set pet stance", 65.0f), }));
 }
@@ -109,18 +109,8 @@ void ShamanBoostStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode("heroism", { NextAction("heroism", 30.0f), }));
     triggers.push_back(new TriggerNode("bloodlust", { NextAction("bloodlust", 30.0f), }));
-
-    Player* bot = botAI->GetBot();
-    int tab = AiFactory::GetPlayerSpecTab(bot);
-
-    if (tab == SHAMAN_TAB_ELEMENTAL)
-    {
-        triggers.push_back(new TriggerNode("fire elemental totem", { NextAction("fire elemental totem", 23.0f), }));
-    }
-    else if (tab == SHAMAN_TAB_ENHANCEMENT)
-    {
-        triggers.push_back(new TriggerNode("fire elemental totem", { NextAction("fire elemental totem melee", 24.0f), }));
-    }
+    // Fire Elemental Totem is a WotLK totem without a spell in the 1.60 client; the tab branches
+    // that cast it were dead and removed.
 }
 
 void ShamanAoeStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)

@@ -58,4 +58,22 @@ public:
     uint8 Calculate() override;
 };
 
+// The attacker the tank has lost track of: one of the mobs engaged on the bot or its group whose
+// current victim is somebody else. The per-target "lose aggro" check only ever sees the selected
+// target, so a pack mob that turns on the healer goes unnoticed until it happens to be selected -
+// this value looks across all attackers instead. "has aggro" decides what "on the tank" means, so
+// a mob held by another tank of the group does not count as lost.
+class AttackerWithoutAggroValue : public UnitCalculatedValue
+{
+public:
+    AttackerWithoutAggroValue(PlayerbotAI* botAI,
+                              std::string const name = "attacker without aggro",
+                              uint32 checkInterval = 1 * IN_MILLISECONDS)
+        : UnitCalculatedValue(botAI, name, checkInterval)
+    {
+    }
+
+    Unit* Calculate() override;
+};
+
 #endif

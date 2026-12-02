@@ -61,6 +61,7 @@ public:
         creators["rend"] = &WarriorTriggerFactoryInternal::rend;
         creators["rend on attacker"] = &WarriorTriggerFactoryInternal::rend_on_attacker;
         creators["bloodrage"] = &WarriorTriggerFactoryInternal::bloodrage;
+        creators["charge"] = &WarriorTriggerFactoryInternal::charge;
         creators["shield bash"] = &WarriorTriggerFactoryInternal::shield_bash;
         creators["disarm"] = &WarriorTriggerFactoryInternal::disarm;
         creators["concussion blow"] = &WarriorTriggerFactoryInternal::concussion_blow;
@@ -79,6 +80,8 @@ public:
         creators["thunder clap"] = &WarriorTriggerFactoryInternal::thunder_clap;
         creators["bloodthirst"] = &WarriorTriggerFactoryInternal::bloodthirst;
         creators["whirlwind"] = &WarriorTriggerFactoryInternal::whirlwind;
+        creators["whirlwind dance"] = &WarriorTriggerFactoryInternal::whirlwind_dance;
+        creators["whirlwind dance return"] = &WarriorTriggerFactoryInternal::whirlwind_dance_return;
         creators["berserker rage"] = &WarriorTriggerFactoryInternal::berserker_rage;
         creators["pummel on enemy healer"] = &WarriorTriggerFactoryInternal::pummel_on_enemy_healer;
         creators["pummel"] = &WarriorTriggerFactoryInternal::pummel;
@@ -109,6 +112,7 @@ private:
     static Trigger* rend(PlayerbotAI* botAI) { return new RendDebuffTrigger(botAI); }
     static Trigger* rend_on_attacker(PlayerbotAI* botAI) { return new RendDebuffOnAttackerTrigger(botAI); }
     static Trigger* bloodrage(PlayerbotAI* botAI) { return new BloodrageBuffTrigger(botAI); }
+    static Trigger* charge(PlayerbotAI* botAI) { return new ChargeTrigger(botAI); }
     static Trigger* shield_bash(PlayerbotAI* botAI) { return new ShieldBashInterruptSpellTrigger(botAI); }
     static Trigger* disarm(PlayerbotAI* botAI) { return new DisarmDebuffTrigger(botAI); }
     static Trigger* concussion_blow(PlayerbotAI* botAI) { return new ConcussionBlowTrigger(botAI); }
@@ -148,6 +152,8 @@ private:
     static Trigger* berserker_rage(PlayerbotAI* botAI) { return new BerserkerRageBuffTrigger(botAI); }
     static Trigger* bloodthirst(PlayerbotAI* botAI) { return new BloodthirstBuffTrigger(botAI); }
     static Trigger* whirlwind(PlayerbotAI* botAI) { return new WhirlwindTrigger(botAI); }
+    static Trigger* whirlwind_dance(PlayerbotAI* botAI) { return new WhirlwindDanceTrigger(botAI); }
+    static Trigger* whirlwind_dance_return(PlayerbotAI* botAI) { return new WhirlwindDanceReturnTrigger(botAI); }
     static Trigger* thunder_clap_on_snare_target(PlayerbotAI* botAI) { return new ThunderClapSnareTrigger(botAI); }
     static Trigger* thunder_clap(PlayerbotAI* botAI) { return new ThunderClapTrigger(botAI); }
     static Trigger* mortal_strike(PlayerbotAI* botAI) { return new MortalStrikeDebuffTrigger(botAI); }
@@ -207,6 +213,7 @@ public:
         creators["commanding shout"] = &WarriorAiObjectContextInternal::commanding_shout;
         creators["retaliation"] = &WarriorAiObjectContextInternal::retaliation;
         creators["mortal strike"] = &WarriorAiObjectContextInternal::mortal_strike;
+        creators["spearing strike"] = &WarriorAiObjectContextInternal::spearing_strike;
         creators["sweeping strikes"] = &WarriorAiObjectContextInternal::sweeping_strikes;
         creators["intercept"] = &WarriorAiObjectContextInternal::intercept;
         creators["whirlwind"] = &WarriorAiObjectContextInternal::whirlwind;
@@ -275,6 +282,7 @@ private:
     static Action* commanding_shout(PlayerbotAI* botAI) { return new CastCommandingShoutAction(botAI); }
     static Action* retaliation(PlayerbotAI* botAI) { return new CastRetaliationAction(botAI); }
     static Action* mortal_strike(PlayerbotAI* botAI) { return new CastMortalStrikeAction(botAI); }
+    static Action* spearing_strike(PlayerbotAI* botAI) { return new CastSpearingStrikeAction(botAI); }
     static Action* sweeping_strikes(PlayerbotAI* botAI) { return new CastSweepingStrikesAction(botAI); }
     static Action* intercept(PlayerbotAI* botAI) { return new CastInterceptAction(botAI); }
     static Action* whirlwind(PlayerbotAI* botAI) { return new CastWhirlwindAction(botAI); }
