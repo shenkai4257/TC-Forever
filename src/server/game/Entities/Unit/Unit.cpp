@@ -13954,6 +13954,23 @@ void Unit::SendTeleportPacket(TeleportLocation const& teleportLocation)
         moveTeleport.SequenceIndex = m_movementCounter++;
         playerMover->SendDirectMessage(moveTeleport.Write());
 
+        // 12.x announces the *pre-teleport* MovementInfo here; m_movementInfo is only updated in
+        // the CMSG_MOVE_TELEPORT_ACK handler. A real client answers the move-teleport with its own
+        // position update right after the ack, and that is what makes the landing visible to
+        // nearby players. A Player without a client never sends one, so it stayed at the old spot
+        // for everyone else until it walked again. Announce the landing position instead, like the
+        // 3.3.5 core did. Transport landings keep the old packet: their MovementInfo transport
+        // block is not populated here, and the client derives it from the transport itself.
+        if (!teleportLocation.TransportGuid)
+        {
+            MovementInfo landed = m_movementInfo;
+            landed.guid = GetGUID();
+            landed.time = GameTime::GetGameTimeMS();
+            landed.pos.Relocate(teleportLocation.Location);
+            landed.transport.Reset();
+            moveUpdateTeleport.Status = &landed;
+        }
+
         // Broadcast the packet to everyone except self.
         SendMessageToSet(moveUpdateTeleport.Write(), playerMover);
     }

@@ -9030,9 +9030,13 @@ void Spell::PreprocessSpellLaunch(TargetInfo& targetInfo)
         targetInfo.MissCondition = SPELL_MISS_IMMUNE;
 
     // This will only cause combat - the target will engage once the projectile hits (in Spell::TargetInfo::PreprocessTarget)
+    // Only a spell that actually travels to the target needs the target's side deferred until the hit:
+    // suppressing a target that is already fighting (or an instant melee ability, which has no travel
+    // time at all) leaves the victim side of the combat reference suppressed with nothing to clear it
+    // while only white hits land - IsInCombat() then reads false even though the unit keeps swinging.
     if (m_originalCaster && targetInfo.MissCondition != SPELL_MISS_EVADE && !m_originalCaster->IsFriendlyTo(targetUnit) && (!m_spellInfo->IsPositive() || m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL)) && (m_spellInfo->HasInitialAggro() || targetUnit->IsEngaged()) &&
         !NoCombatOnHit(m_spellInfo, targetInfo.MissCondition))
-        m_originalCaster->SetInCombatWith(targetUnit, true);
+        m_originalCaster->SetInCombatWith(targetUnit, m_spellInfo->HasHitDelay() && !targetUnit->IsInCombat());
 
     Unit* unit = nullptr;
     // In case spell hit target, do all effect on that target
