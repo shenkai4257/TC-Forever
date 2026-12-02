@@ -31,6 +31,69 @@
 #include "Timer.h"
 #include "Util.h"
 #include "World.h"
+#include "Services/BattleTag.h"
+
+namespace
+{
+// A battle.net account without a BattleTag cannot be whispered or invited from the client's player
+// context menu: the client treats the unit as having no battle.net identity, so the whisper command
+// comes out as the cross-realm "/cw" form and the invite is never sent. A real account gets a tag
+// from its first character name at login (FriendsService), but a bot session never connects to
+// battle.net and its session bnet id is 0, so the pool accounts have to be tagged here.
+void AssignBotBattleTag(uint32 bnetId, std::string const& name)
+{
+    if (!bnetId)
+        return;
+
+    std::string upperName = name;
+    Utf8ToUpperOnlyLatin(upperName);
+    std::string const tagName = Trinity::BattleTag::NameFromCharacter(upperName);
+    if (tagName.empty())
+        return;
+
+    std::unordered_set<uint32> taken;
+    if (QueryResult result = LoginDatabase.PQuery(
+            "SELECT battle_tag FROM battlenet_accounts WHERE battle_tag LIKE '{}#%'", tagName))
+    {
+        do
+        {
+            if (Optional<uint32> number = Trinity::BattleTag::NumberOf((*result)[0].GetStringView()))
+                taken.insert(*number);
+        } while (result->NextRow());
+    }
+
+    Optional<uint32> number = Trinity::BattleTag::DrawNumber(taken, [](uint32 min, uint32 max) { return urand(min, max); });
+    if (!number)
+    {
+        TC_LOG_ERROR("playerbots", "AssignBotBattleTag: every number of '{}' is taken, account {} stays untagged",
+            tagName, bnetId);
+        return;
+    }
+
+    LoginDatabase.DirectPExecute(
+        "UPDATE battlenet_accounts SET battle_tag = '{}' WHERE id = {} AND (battle_tag IS NULL OR battle_tag = '')",
+        Trinity::BattleTag::Make(tagName, *number), bnetId);
+}
+
+// The pool identifies a slot by its battle.net email (RNDBOT<N>@PLAYERBOT.LOCAL). The game account
+// under it is named by CreateBattlenetAccount("<bnetId>#1"), exactly like a .bnetaccount create
+// account - the readable prefix only lives in the email, not in the login name.
+std::string BotBnetEmail(std::string const& accountName)
+{
+    std::string email = accountName + "@playerbot.local";
+    Utf8ToUpperOnlyLatin(email);
+    return email;
+}
+
+uint32 FindBotGameAccount(uint32 bnetId)
+{
+    if (!bnetId)
+        return 0;
+
+    QueryResult result = LoginDatabase.PQuery("SELECT id FROM account WHERE battlenet_account = {}", bnetId);
+    return result ? PlayerbotFieldGet<uint32>(result->Fetch()[0]) : 0;
+}
+}
 
 void RandomPlayerbotFactory::LoadLocalizedNameColumns()
 {
@@ -520,7 +583,7 @@ void RandomPlayerbotFactory::EnsureBnetAccounts()
     }
 
     QueryResult rows = LoginDatabase.PQuery(
-        "SELECT id, username FROM account WHERE id IN ({}) AND battlenet_account IS NULL", idList);
+        "SELECT id, username, battlenet_account FROM account WHERE id IN ({})", idList);
     if (!rows)
         return;
 
@@ -530,11 +593,15 @@ void RandomPlayerbotFactory::EnsureBnetAccounts()
         Field* fields = rows->Fetch();
         uint32 const accountId = PlayerbotFieldGet<uint32>(fields[0]);
         std::string const username = fields[1].GetString();
+        uint32 bnetId = PlayerbotFieldGet<uint32>(fields[2]);
 
+        // The readable slot name lives in the battle.net email; the game account under it is
+        // named "<bnetId>#1" by CreateBattlenetAccount.
         std::string const bnetEmail = username + "@playerbot.local";
         std::string upperEmail = bnetEmail;
         Utf8ToUpperOnlyLatin(upperEmail);
-        uint32 bnetId = Battlenet::AccountMgr::GetId(upperEmail);
+        if (!bnetId)
+            bnetId = Battlenet::AccountMgr::GetId(upperEmail);
         if (!bnetId)
         {
             AccountOpResult const result = Battlenet::AccountMgr::CreateBattlenetAccount(
@@ -557,6 +624,10 @@ void RandomPlayerbotFactory::EnsureBnetAccounts()
         LoginDatabase.DirectPExecute(
             "UPDATE account SET battlenet_account = {}, battlenet_index = 1, email = '{}', reg_mail = '{}' WHERE id = {}",
             bnetId, upperEmail, upperEmail, accountId);
+
+        // Existing pool accounts are tagged too, not just freshly created ones - a pool that was
+        // built before the tag existed still has the context-menu problem.
+        AssignBotBattleTag(bnetId, username);
         ++linked;
     } while (rows->NextRow());
 
@@ -592,8 +663,11 @@ void RandomPlayerbotFactory::CreateRandomBots()
         // never needs a cross-database subquery (the login database may live on
         // a different server than the character database)
         std::vector<uint32> botAccounts;
-        QueryResult accountResult = LoginDatabase.PQuery("SELECT id FROM account WHERE username LIKE '{}%' ORDER BY id",
-            sPlayerbotAIConfig.RandomBotAccountPrefix.c_str());
+        std::string upperBotPrefix = sPlayerbotAIConfig.RandomBotAccountPrefix;
+        Utf8ToUpperOnlyLatin(upperBotPrefix);
+        QueryResult accountResult = LoginDatabase.PQuery(
+            "SELECT a.id FROM account a JOIN battlenet_accounts b ON b.id = a.battlenet_account "
+            "WHERE b.email LIKE '{}%' ORDER BY a.id", upperBotPrefix.c_str());
         if (accountResult)
         {
             do
@@ -626,8 +700,9 @@ void RandomPlayerbotFactory::CreateRandomBots()
         // account list alone leaves the characters of earlier pools behind once their account has
         // been deleted: a reused bot account id then makes them belong to a new account again, and
         // the pool is "recreated" with the old skills, spells and riding still on it.
-        QueryResult playerAccountResult = LoginDatabase.PQuery("SELECT id FROM account WHERE username NOT LIKE '{}%'",
-            sPlayerbotAIConfig.RandomBotAccountPrefix.c_str());
+        QueryResult playerAccountResult = LoginDatabase.PQuery(
+            "SELECT a.id FROM account a LEFT JOIN battlenet_accounts b ON b.id = a.battlenet_account "
+            "WHERE b.email IS NULL OR b.email NOT LIKE '{}%'", upperBotPrefix.c_str());
         std::string playerAccountIds;
         if (playerAccountResult)
         {
@@ -724,8 +799,9 @@ void RandomPlayerbotFactory::CreateRandomBots()
             } while (bnetRows->NextRow());
         }
 
-        QueryResult results = LoginDatabase.PQuery("SELECT id FROM account WHERE username LIKE '{}%'",
-                                             sPlayerbotAIConfig.RandomBotAccountPrefix.c_str());
+        QueryResult results = LoginDatabase.PQuery(
+            "SELECT a.id FROM account a JOIN battlenet_accounts b ON b.id = a.battlenet_account "
+            "WHERE b.email LIKE '{}%'", upperBotPrefix.c_str());
         int32 deletion_count = 0;
         if (results)
         {
@@ -749,12 +825,21 @@ void RandomPlayerbotFactory::CreateRandomBots()
             }
             TC_LOG_INFO("playerbots", "Deleting {} battle.net account(s)...", bnetIds.size());
             // Account-scoped collection tables are ON DELETE RESTRICT and key on the bnet id.
+            // The table name cannot be a "{}" argument - that is formatted as a quoted string and
+            // the statement fails with a syntax error, which then leaves every battlenet_accounts
+            // row behind on the RESTRICT foreign key. Splice the (constant) table name in instead
+            // and abort loudly if any of these deletes fails.
+            auto deleteBnetRows = [&](std::string const& table, char const* column)
+            {
+                std::string const sql = "DELETE FROM " + table + " WHERE " + column + " IN (" + bnetIdList + ")";
+                LoginDatabase.DirectExecute(sql.c_str());
+            };
             for (std::string const& table : {"battlenet_account_transmog_outfits", "battlenet_account_transmog_illusions",
                                              "battlenet_account_warband_scenes", "battlenet_item_appearances",
                                              "battlenet_item_favorite_appearances", "battlenet_account_mounts"})
-                LoginDatabase.DirectPExecute("DELETE FROM {} WHERE battlenetAccountId IN ({})", table, bnetIdList);
+                deleteBnetRows(table, "battlenetAccountId");
             for (std::string const& table : {"battlenet_account_heirlooms", "battlenet_account_toys"})
-                LoginDatabase.DirectPExecute("DELETE FROM {} WHERE accountId IN ({})", table, bnetIdList);
+                deleteBnetRows(table, "accountId");
             LoginDatabase.DirectPExecute("DELETE FROM battlenet_accounts WHERE id IN ({})", bnetIdList);
         }
 
@@ -801,13 +886,15 @@ void RandomPlayerbotFactory::CreateRandomBots()
         out << sPlayerbotAIConfig.RandomBotAccountPrefix << accountNumber;
         std::string const accountName = out.str();
 
-        LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_GET_ACCOUNT_ID_BY_USERNAME);
-        PlayerbotSetData(stmt, 0, accountName);
-        PreparedQueryResult result = LoginDatabase.Query(stmt);
-        if (result)
-        {
+        // 12.x + this realm's account model: a pool slot is a battle.net account identified by its
+        // email (RNDBOT<N>@PLAYERBOT.LOCAL) whose game account is created by CreateBattlenetAccount
+        // with the same name a .bnetaccount create command gives it: "<bnetId>#1". The readable
+        // prefix only lives in the email, so look the slot up there instead of by login name.
+        std::string const bnetEmail = BotBnetEmail(accountName);
+        uint32 bnetId = Battlenet::AccountMgr::GetId(bnetEmail);
+        if (bnetId && FindBotGameAccount(bnetId))
             continue;
-        }
+
         account_creation++;
         std::string password = "";
         if (sPlayerbotAIConfig.RandomBotRandomPassword)
@@ -820,26 +907,18 @@ void RandomPlayerbotFactory::CreateRandomBots()
         else
             password = accountName;
 
-        // 12.x: every pool account gets a battle.net parent. Account-scoped collection saves
-        // (mounts, toys, item appearances, transmog, warband scenes) key on the bnet id and
-        // their foreign keys point at battlenet_accounts, so a game account without the
-        // parent row would fail every such save. The game account keeps the readable
-        // prefix<N> name (CreateBattlenetAccount's auto name would be "<bnetId>#1").
-        std::string const bnetEmail = accountName + "@playerbot.local";
-        std::string upperEmail = bnetEmail;
-        Utf8ToUpperOnlyLatin(upperEmail);
-        uint32 bnetId = Battlenet::AccountMgr::GetId(upperEmail);
         if (!bnetId)
         {
+            std::string gameAccountName;
             AccountOpResult const bnetResult = Battlenet::AccountMgr::CreateBattlenetAccount(
-                bnetEmail, password, /*withGameAccount=*/ false, nullptr);
+                bnetEmail, password, /*withGameAccount=*/ true, &gameAccountName);
             if (bnetResult != AccountOpResult::AOR_OK && bnetResult != AccountOpResult::AOR_NAME_ALREADY_EXIST)
             {
                 TC_LOG_ERROR("playerbots", "Failed to create battle.net account '{}' for random bots (result {}).",
                     bnetEmail, static_cast<int>(bnetResult));
                 continue;
             }
-            bnetId = Battlenet::AccountMgr::GetId(upperEmail);
+            bnetId = Battlenet::AccountMgr::GetId(bnetEmail);
         }
         if (!bnetId)
         {
@@ -847,7 +926,12 @@ void RandomPlayerbotFactory::CreateRandomBots()
             continue;
         }
 
-        sAccountMgr->CreateAccount(accountName, password, bnetEmail, bnetId, 1);
+        // A battle.net account that already existed (AOR_NAME_ALREADY_EXIST) may have lost its game
+        // account in an older cleanup; recreate that case through the same name rule.
+        if (!FindBotGameAccount(bnetId))
+            sAccountMgr->CreateAccount(std::to_string(bnetId) + "#1", password, bnetEmail, bnetId, 1);
+
+        AssignBotBattleTag(bnetId, accountName);
 
         TC_LOG_DEBUG("playerbots", "Account {} created for random bots (bnet id {})", accountName.c_str(), bnetId);
     }
@@ -876,14 +960,11 @@ void RandomPlayerbotFactory::CreateRandomBots()
         out << sPlayerbotAIConfig.RandomBotAccountPrefix << accountNumber;
         std::string const accountName = out.str();
 
-        LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_GET_ACCOUNT_ID_BY_USERNAME);
-        PlayerbotSetData(stmt, 0, accountName);
-        PreparedQueryResult result = LoginDatabase.Query(stmt);
-        if (!result)
+        // Slots are identified by their battle.net email; the game account is "<bnetId>#1".
+        uint32 bnetId = Battlenet::AccountMgr::GetId(BotBnetEmail(accountName));
+        uint32 accountId = FindBotGameAccount(bnetId);
+        if (!accountId)
             continue;
-
-        Field* fields = result->Fetch();
-        uint32 accountId = PlayerbotFieldGet<uint32>(fields[0]);
 
         sPlayerbotAIConfig.RandomBotAccounts.push_back(accountId);
 
@@ -975,6 +1056,16 @@ void RandomPlayerbotFactory::CreateRandomBots()
             sCharacterCache->AddCharacterCacheEntry(playerBot->GetGUID(), accountId, playerBot->GetName(),
                                                     playerBot->GetGender(), playerBot->GetRace(),
                                                     playerBot->GetClass(), playerBot->GetLevel(), false);
+
+            // Classic 1.60 client: the player context menu only produces a same-realm whisper
+            // ("/w Name") for a unit that carries a surname; without one it falls back to the
+            // cross-realm form ("/cw Name"), which the client cannot execute, and the Invite entry
+            // does nothing at all. A client-created character picks its surname on the creation
+            // screen (Classic.CharacterSurnames = 1), a bot character has to be given one here.
+            static std::string const botSurname = "bot";
+            CharacterDatabase.PExecute("UPDATE characters SET surname = '{}' WHERE guid = {}",
+                botSurname, playerBot->GetGUID().GetCounter());
+            sCharacterCache->UpdateCharacterSurname(playerBot->GetGUID(), botSurname);
             playerBot->CleanupsBeforeDelete();
             delete playerBot;
             bot_creation++;

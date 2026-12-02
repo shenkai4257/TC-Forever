@@ -168,8 +168,27 @@ void PlayerbotHolder::AddPlayerBot(ObjectGuid playerGuid, uint32 masterAccountId
 
     // 12.x session constructor: bnet id/email, socket, security, expansion, mute time, os name,
     // timezone, build, client build variant, locale, recruiter flags and the headless bot flag.
-    WorldSession* botSession = new WorldSession(accountId, std::string(), 0, std::string(), nullptr, SEC_PLAYER,
-                                                uint8(EXPANSION_CLASSIC), time_t(0), std::string(), Minutes(0), 0,
+    //
+    // The battle.net parent has to be the account's real one. Player::LoadFromDB copies
+    // session->GetBattlenetAccountGUID() into PlayerData.BnetAccount, and a session built with id 0
+    // leaves that field empty; the 1.60 client then treats the unit as an abnormal player, so the
+    // context menu stops working for it (Invite sends nothing, Whisper inserts an unusable "/cw"
+    // command). Every bot account already gets a battle.net parent from EnsureBnetAccounts().
+    uint32 bnetId = 0;
+    std::string bnetEmail;
+    if (QueryResult bnetRow = LoginDatabase.PQuery(
+            "SELECT a.battlenet_account, b.email FROM account a "
+            "LEFT JOIN battlenet_accounts b ON b.id = a.battlenet_account WHERE a.id = {}",
+            accountId))
+    {
+        Field* bnetFields = bnetRow->Fetch();
+        bnetId = bnetFields[0].GetUInt32();
+        bnetEmail = bnetFields[1].GetString();
+    }
+
+    WorldSession* botSession = new WorldSession(accountId, std::string(), bnetId, std::move(bnetEmail), nullptr,
+                                                SEC_PLAYER, uint8(EXPANSION_CLASSIC), time_t(0), std::string(),
+                                                Minutes(0), 0,
                                                 ClientBuild::VariantId{ClientBuild::Platform::Win_x64, ClientBuild::Arch::x64,
                                                                        ClientBuild::Type::Retail},
                                                 sWorld->GetDefaultDbcLocale(), 0, false, true);
@@ -281,6 +300,7 @@ void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder con
 
     uint32 masterAccountId = holder.GetMasterAccountId();
     WorldSession* masterSession = masterAccountId ? sWorld->FindSession(masterAccountId) : nullptr;
+
 
     // Check if masterSession->GetPlayer() is valid
     Player* masterPlayer = masterSession ? masterSession->GetPlayer() : nullptr;

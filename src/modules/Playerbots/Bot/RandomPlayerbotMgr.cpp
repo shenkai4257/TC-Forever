@@ -525,9 +525,13 @@ void RandomPlayerbotMgr::AssignAccountTypes()
 
     // First, get ALL randombot accounts from the database
     std::vector<uint32> allRandomBotAccounts;
+    // Pool slots are battle.net accounts identified by their email (RNDBOT<N>@PLAYERBOT.LOCAL);
+    // their game account is named "<bnetId>#1" by CreateBattlenetAccount.
+    std::string upperPrefix = sPlayerbotAIConfig.RandomBotAccountPrefix;
+    Utf8ToUpperOnlyLatin(upperPrefix);
     QueryResult allAccounts = LoginDatabase.PQuery(
-        "SELECT id FROM account WHERE username LIKE '{}%' ORDER BY id",
-        sPlayerbotAIConfig.RandomBotAccountPrefix.c_str());
+        "SELECT a.id FROM account a JOIN battlenet_accounts b ON b.id = a.battlenet_account "
+        "WHERE b.email LIKE '{}%' ORDER BY a.id", upperPrefix.c_str());
 
     if (allAccounts)
     {
