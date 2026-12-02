@@ -29,8 +29,17 @@ bool PartyCommandAction::Execute(Event event)
     p.rpos(0);
     uint16 nameAndSurnameLength = 0;    // 6 bit name length, then 9 bit surname length
     uint8 command = 0;
-    p >> WorldPackets::Bits<15>(nameAndSurnameLength) >> WorldPackets::Bits<4>(command);
+    // The 6 bit result code has to be consumed as well: without it only 19 of the 25 packed bits
+    // are read, ResetBitPos() aligns to the third byte while Write() flushes the whole block to the
+    // fourth, and every field read after this (the member name included) is shifted by one byte.
+    // A non-ASCII name then fails ByteBuffer::ReadString()'s UTF-8 validation, the exception unwinds
+    // the whole map tick ("Map::Update threw std::exception ... map skipped this tick") and the
+    // pending PartyInviteResponse is never sent, so the invite stays on the bot forever.
+    uint8 result = 0;
+    p >> WorldPackets::Bits<15>(nameAndSurnameLength) >> WorldPackets::Bits<4>(command) >>
+        WorldPackets::Bits<6>(result);
     p.ResetBitPos();
+    (void)result;
 
     ObjectGuid resultGuid;
     p.read_skip<uint32_t>();     // ResultData

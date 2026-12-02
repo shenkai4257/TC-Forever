@@ -185,8 +185,16 @@ bool SelfResurrectAction::Execute(Event /*event*/)
     if (!bot->IsAlive() && !(bot->m_activePlayerData->SelfResSpells.empty()))
     {
         botAI->RunOnWorldThread("self resurrect", [](Player* bot) {
+            // HandleSelfResOpcode (SpellHandler.cpp:447) rejects anything not present in
+            // SelfResSpells, so the default SpellID = 0 was silently refused and the action never
+            // resurrected anybody. Send a spell the player really holds.
+            auto const& selfResSpells = bot->m_activePlayerData->SelfResSpells;
+            if (selfResSpells.empty())
+                return;
+
             WorldPacket rawSelfRes(CMSG_SELF_RES);
             WorldPackets::Spells::SelfRes selfRes(std::move(rawSelfRes));
+            selfRes.SpellID = selfResSpells[0];
             bot->GetSession()->HandleSelfResOpcode(selfRes);
         });
         return true;

@@ -30,7 +30,11 @@ bool GuildAcceptAction::Execute(Event event)
     p >> guildGuid;
     p.read_skip<uint32_t>();         // OldGuildVirtualRealmAddress
     p >> oldGuildGuid;
-    p.read_skip(7 * sizeof(uint32_t));  // emblem (5), AchievementPoints
+    // Six uint32s here (EmblemStyle, EmblemColor, BorderStyle, BorderColor, Background,
+    // AchievementPoints) - GuildPackets.cpp:186-217. Seven skipped 4 extra bytes, so the inviter
+    // name was read from inside the emblem block: the name never resolved and a long one could
+    // read past the buffer and abort the whole map tick.
+    p.read_skip(6 * sizeof(uint32_t));
 
     std::string Invitedname;
     if (inviterNameLength)
