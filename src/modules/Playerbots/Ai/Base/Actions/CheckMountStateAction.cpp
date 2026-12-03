@@ -508,6 +508,23 @@ int32 CheckMountStateAction::CalculateMasterMountSpeed(Player* master) const
             int32 speed = MountSpellSpeed(mountAura->GetSpellInfo(), master->GetPureSkillValue(SKILL_RIDING));
             return speed > 0 ? speed : 59;
         }
+
+        // The master starts its mount cast and the bot starts its own inside the same read window
+        // (ShouldFollowMasterMountState), but the master's mount aura only lands when that cast
+        // completes: without this branch the bot read walk pace and picked a slow mount while the
+        // master rode a swift one, so one group ended up with mixed tiers (owner report
+        // 2026-12-03). Resolve the tier from the spell the master is casting.
+        if (Spell* casting = master->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
+            if (SpellInfo const* castingInfo = casting->GetSpellInfo();
+                castingInfo && castingInfo->HasAura(SPELL_AURA_MOUNTED))
+            {
+                int32 const speed = MountSpellSpeed(castingInfo, master->GetPureSkillValue(SKILL_RIDING));
+                if (speed > 0)
+                    return speed;
+            }
+        }
+
         if (masterInShapeshiftForm == FORM_TRAVEL_FORM)
             return 59;
         return 59;  // walk pace

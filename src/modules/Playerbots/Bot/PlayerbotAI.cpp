@@ -1722,6 +1722,16 @@ void PlayerbotAI::DoNextAction(bool min)
         aiObjectContext->GetValue<ObjectGuid>("pull target")->Set(ObjectGuid::Empty);
         aiObjectContext->GetValue<ObjectGuid>("pull strategy target")->Set(ObjectGuid::Empty);
         aiObjectContext->GetValue<LootObject>("loot target")->Set(LootObject());
+        // The owner's "attack" order lives in prioritized targets and would survive the death: a
+        // resurrected bot then walked back to a mob it lost the fight to. The up stream death path
+        // clears the other target values above but not this one. Clear it too, together with the
+        // commands queued while dead, so the bot starts its next life from what it sees then
+        // (attackers of the moment, the master's target, the group's kill target).
+        aiObjectContext->GetValue<GuidVector>("prioritized targets")->Reset();
+        {
+            std::scoped_lock lock(chatMutex);
+            chatCommands.clear();
+        }
 
         ChangeEngine(BOT_STATE_DEAD);
         return;
