@@ -14894,6 +14894,33 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
 
     if (!item->IsBroken())
     {
+        // A 12.x client enchant can carry both a COMBAT_SPELL effect (rolled in
+        // Player::CastItemCombatSpell, rate from spell_enchant_proc_data) and an EQUIP_SPELL proc
+        // aura that casts the same spell. Applying both makes the proc fire from two owners, and
+        // the aura has no spell_enchant_proc_data row, so it falls back to its 100% SpellAuraOptions
+        // chance - Crusader's buff then never dropped (one proc per swing). Keep the combat-spell
+        // path, which has the PPM row, and skip the duplicate proc aura.
+        auto IsDuplicateCombatProcAura = [pEnchant](uint32 auraSpellId) -> bool
+        {
+            SpellInfo const* auraInfo = sSpellMgr->GetSpellInfo(auraSpellId, DIFFICULTY_NONE);
+            if (!auraInfo)
+                return false;
+
+            for (SpellEffectInfo const& eff : auraInfo->GetEffects())
+            {
+                if (!eff.IsEffect() || eff.Effect != SPELL_EFFECT_APPLY_AURA ||
+                    eff.ApplyAuraName != SPELL_AURA_PROC_TRIGGER_SPELL || !eff.TriggerSpell)
+                    continue;
+
+                for (int s = 0; s < MAX_ITEM_ENCHANTMENT_EFFECTS; ++s)
+                    if (pEnchant->Effect[s] == ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL &&
+                        pEnchant->EffectArg[s] == eff.TriggerSpell)
+                        return true;
+            }
+
+            return false;
+        };
+
         for (int s = 0; s < MAX_ITEM_ENCHANTMENT_EFFECTS; ++s)
         {
             uint32 enchant_display_type = pEnchant->Effect[s];
@@ -14917,6 +14944,14 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                 case ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL:
                     if (enchant_spell_id)
                     {
+                        if (apply && IsDuplicateCombatProcAura(enchant_spell_id))
+                        {
+                            // Also drop an aura applied by an older build: skipping the apply alone
+                            // would leave the 100% proc running until the aura is removed.
+                            RemoveAurasDueToItemSpell(enchant_spell_id, item->GetGUID());
+                            break;
+                        }
+
                         if (apply)
                             CastSpell(this, enchant_spell_id, item);
                         else
