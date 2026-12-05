@@ -46,6 +46,52 @@ BUFF_ACTION(CastCommandingShoutAction, "commanding shout");
 // arms
 MELEE_ACTION(CastHeroicStrikeAction, "heroic strike");
 REACH_ACTION(CastChargeAction, "charge", 8.0f);
+
+// The Vanguard talent (1310317) lets the vanilla Battle-Stance-only Charge fly from Defensive
+// Stance. Protection pulls are routed through this wrapper, one step per tick:
+//   no talent:   Battle Stance -> Charge -> (combat) -> Defensive Stance -> normal rotation
+//   talent:      Charge straight from Defensive Stance -> normal rotation
+// The stance swap only needs to happen once and sticks until death, so no separate stance strategy
+// is wired: the combat engine's defensive stance trigger (ACTION_HIGH + 9) recovers the stance the
+// same tick the fight starts even if step 3's swap was refused by the 1 s stance cooldown.
+constexpr uint32 SPELL_TANK_CHARGE_VANGUARD = 1310317;
+
+class CastTankChargeAction : public CastChargeAction
+{
+public:
+    CastTankChargeAction(PlayerbotAI* botAI) : CastChargeAction(botAI) {}
+
+    bool Execute(Event event) override
+    {
+        bool const hasVanguard = bot->HasSpell(SPELL_TANK_CHARGE_VANGUARD);
+        bool const inBattle = botAI->HasAura("battle stance", bot);
+        bool const inDefensive = botAI->HasAura("defensive stance", bot);
+
+        // Step 1 - stance. A revived tank sits in no stance at all, so the Vanguard branch needs
+        // its Defensive Stance swap just the same. One swap per tick: the pull trigger fires again
+        // next tick and this action then reaches the charge step.
+        if (!inBattle && !(hasVanguard && inDefensive))
+        {
+            if (hasVanguard)
+                botAI->CastSpell("defensive stance", bot);
+            else
+                botAI->CastSpell("battle stance", bot);
+            // Even a refused swap (1 s stance cooldown) consumes this basket on purpose: falling
+            // through to "reach melee" here would give up the charge opener entirely.
+            return true;
+        }
+
+        // Step 2 - the charge itself.
+        bool const charged = CastChargeAction::Execute(event);
+
+        // Step 3 - back to Defensive Stance after the pull (no talent: we swapped away for it).
+        if (charged && !hasVanguard && !inDefensive)
+            botAI->CastSpell("defensive stance", bot);
+
+        return charged;
+    }
+};
+
 DEBUFF_CHECKISOWNER_ACTION(CastRendAction, "rend");
 // DEBUFF_ENEMY_ACTION(CastRendOnAttackerAction, "rend");
 
@@ -88,10 +134,6 @@ public:
 MELEE_ACTION(CastWhirlwindAction, "whirlwind");
 MELEE_ACTION(CastPummelAction, "pummel");
 ENEMY_HEALER_ACTION(CastPummelOnEnemyHealerAction, "pummel");
-// fury 2.4.3
-MELEE_ACTION(CastVictoryRushAction, "victory rush");
-// fury 3.3.5
-BUFF_ACTION(CastEnragedRegenerationAction, "enraged regeneration");
 
 // fury talents
 BUFF_ACTION(CastDeathWishAction, "death wish");
@@ -117,11 +159,6 @@ BUFF_ACTION(CastShieldWallAction, "shield wall");
 BUFF_ACTION(CastLastStandAction, "last stand");
 MELEE_ACTION(CastShieldSlamAction, "shield slam");
 MELEE_ACTION(CastConcussionBlowAction, "concussion blow");
-// protection talents 2.4.3
-MELEE_ACTION(CastDevastateAction, "devastate");
-// protection talents 3.3.5
-DEBUFF_ACTION_R(CastShockwaveAction, "shockwave", 8.0f);
-SNARE_ACTION(CastShockwaveSnareAction, "shockwave");
 
 class CastSunderArmorAction : public CastDebuffSpellAction
 {

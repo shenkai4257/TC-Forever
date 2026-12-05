@@ -14,7 +14,6 @@ public:
         creators["charge"] = &charge;
         creators["sunder armor"] = &sunder_armor;
         creators["commanding shout"] = &commanding_shout;
-        creators["devastate"] = &devastate;
         creators["last stand"] = &last_stand;
         creators["taunt"] = &taunt;
         creators["taunt spell"] = &taunt;
@@ -27,16 +26,6 @@ private:
             "last stand",
             /*P*/ {},
             /*A*/ { NextAction("intimidating shout") },
-            /*C*/ {}
-        );
-    }
-
-    static ActionNode* devastate(PlayerbotAI* /*botAI*/)
-    {
-        return new ActionNode(
-            "devastate",
-            /*P*/ {},
-            /*A*/ { NextAction("sunder armor") },
             /*C*/ {}
         );
     }
@@ -63,8 +52,11 @@ private:
 
     static ActionNode* charge(PlayerbotAI* /*botAI*/)
     {
+        // "tank charge" adds the Battle Stance swap as a runtime prerequisite for tanks without the
+        // Vanguard talent (or sitting in no stance after a revive); "reach melee" stays the
+        // alternative when the charge cannot fly (out of range, already in combat).
         return new ActionNode(
-            "charge",
+            "tank charge",
             /*P*/ {},
             /*A*/ { NextAction("reach melee") },
             /*C*/ {}
@@ -169,7 +161,7 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         new TriggerNode(
             "sunder armor",
             {
-                NextAction("devastate", ACTION_HIGH + 2)
+                NextAction("sunder armor", ACTION_HIGH + 2)
             }
         )
     );
@@ -177,8 +169,7 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         new TriggerNode(
             "medium rage available",
             {
-                NextAction("shield slam", ACTION_HIGH + 2),
-                NextAction("devastate", ACTION_HIGH + 1)
+                NextAction("shield slam", ACTION_HIGH + 2)
             }
         )
     );
@@ -226,8 +217,7 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         new TriggerNode(
             "critical health",
             {
-                NextAction("last stand", ACTION_EMERGENCY + 3),
-                NextAction("enraged regeneration", ACTION_EMERGENCY + 2)
+                NextAction("last stand", ACTION_EMERGENCY + 3)
             }
         )
     );
@@ -260,22 +250,6 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             "shield bash on enemy healer",
             {
                 NextAction("shield bash on enemy healer", ACTION_INTERRUPT)
-            }
-        )
-    );
-    triggers.push_back(
-        new TriggerNode(
-            "victory rush",
-            {
-                NextAction("victory rush", ACTION_INTERRUPT)
-            }
-        )
-    );
-    triggers.push_back(
-        new TriggerNode(
-            "sword and board",
-            {
-                NextAction("shield slam", ACTION_INTERRUPT)
             }
         )
     );

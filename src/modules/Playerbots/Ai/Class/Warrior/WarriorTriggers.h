@@ -48,8 +48,6 @@ public:
 CAN_CAST_TRIGGER(RevengeAvailableTrigger, "revenge");
 CAN_CAST_TRIGGER(OverpowerAvailableTrigger, "overpower");
 BUFF_TRIGGER_A(BloodrageBuffTrigger, "bloodrage");
-CAN_CAST_TRIGGER(VictoryRushTrigger, "victory rush");
-HAS_AURA_TRIGGER(SwordAndBoardTrigger, "sword and board");
 SNARE_TRIGGER(ConcussionBlowTrigger, "concussion blow");
 SNARE_TRIGGER(HamstringTrigger, "hamstring");
 SNARE_TRIGGER(MockingBlowTrigger, "mocking blow");
@@ -58,8 +56,6 @@ DEBUFF_TRIGGER(ThunderClapTrigger, "thunder clap");
 SNARE_TRIGGER(TauntSnareTrigger, "taunt");
 SNARE_TRIGGER(InterceptSnareTrigger, "intercept");
 CD_TRIGGER(InterceptCanCastTrigger, "intercept");
-SNARE_TRIGGER(ShockwaveSnareTrigger, "shockwave");
-DEBUFF_TRIGGER(ShockwaveTrigger, "shockwave");
 BOOST_TRIGGER(DeathWishTrigger, "death wish");
 BOOST_TRIGGER(RecklessnessTrigger, "recklessness");
 BUFF_TRIGGER(BloodthirstBuffTrigger, "bloodthirst");

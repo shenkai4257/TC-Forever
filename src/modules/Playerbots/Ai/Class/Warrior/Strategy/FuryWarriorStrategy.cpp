@@ -129,14 +129,6 @@ void FuryWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     );
     triggers.push_back(
         new TriggerNode(
-            "victory rush",
-            {
-                NextAction("victory rush", ACTION_INTERRUPT)
-            }
-        )
-    );
-    triggers.push_back(
-        new TriggerNode(
             "bloodthirst",
             {
                 NextAction("bloodthirst", ACTION_HIGH + 7)
@@ -181,14 +173,6 @@ void FuryWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             "recklessness",
             {
                 NextAction("recklessness", ACTION_HIGH)
-            }
-        )
-    );
-    triggers.push_back(
-        new TriggerNode(
-            "critical health",
-            {
-                NextAction("enraged regeneration", ACTION_EMERGENCY)
             }
         )
     );

@@ -54,7 +54,6 @@ public:
     WarriorTriggerFactoryInternal()
     {
         creators["hamstring"] = &WarriorTriggerFactoryInternal::hamstring;
-        creators["victory rush"] = &WarriorTriggerFactoryInternal::victory_rush;
         creators["death wish"] = &WarriorTriggerFactoryInternal::death_wish;
         creators["recklessness"] = &WarriorTriggerFactoryInternal::recklessness;
         creators["battle shout"] = &WarriorTriggerFactoryInternal::battle_shout;
@@ -65,7 +64,6 @@ public:
         creators["shield bash"] = &WarriorTriggerFactoryInternal::shield_bash;
         creators["disarm"] = &WarriorTriggerFactoryInternal::disarm;
         creators["concussion blow"] = &WarriorTriggerFactoryInternal::concussion_blow;
-        creators["sword and board"] = &WarriorTriggerFactoryInternal::SwordAndBoard;
         creators["shield bash on enemy healer"] = &WarriorTriggerFactoryInternal::shield_bash_on_enemy_healer;
         creators["battle stance"] = &WarriorTriggerFactoryInternal::battle_stance;
         creators["defensive stance"] = &WarriorTriggerFactoryInternal::defensive_stance;
@@ -90,8 +88,6 @@ public:
         creators["taunt on snare target"] = &WarriorTriggerFactoryInternal::taunt_on_snare_target;
         creators["commanding shout"] = &WarriorTriggerFactoryInternal::commanding_shout;
         creators["intercept on snare target"] = &WarriorTriggerFactoryInternal::intercept_on_snare_target;
-        creators["shockwave"] = &WarriorTriggerFactoryInternal::shockwave;
-        creators["shockwave on snare target"] = &WarriorTriggerFactoryInternal::shockwave_on_snare_target;
         creators["thunder clap and rage"] = &WarriorTriggerFactoryInternal::thunderclap_and_rage;
         creators["intercept can cast"] = &WarriorTriggerFactoryInternal::intercept_can_cast;
         creators["intercept and far enemy"] = &WarriorTriggerFactoryInternal::intercept_and_far_enemy;
@@ -105,7 +101,6 @@ private:
     static Trigger* berserker_stance(PlayerbotAI* botAI) { return new BerserkerStanceTrigger(botAI); }
     static Trigger* battle_stance(PlayerbotAI* botAI) { return new BattleStanceTrigger(botAI); }
     static Trigger* hamstring(PlayerbotAI* botAI) { return new HamstringTrigger(botAI); }
-    static Trigger* victory_rush(PlayerbotAI* botAI) { return new VictoryRushTrigger(botAI); }
     static Trigger* death_wish(PlayerbotAI* botAI) { return new DeathWishTrigger(botAI); }
     static Trigger* recklessness(PlayerbotAI* botAI) { return new RecklessnessTrigger(botAI); }
     static Trigger* battle_shout(PlayerbotAI* botAI) { return new BattleShoutTrigger(botAI); }
@@ -116,7 +111,6 @@ private:
     static Trigger* shield_bash(PlayerbotAI* botAI) { return new ShieldBashInterruptSpellTrigger(botAI); }
     static Trigger* disarm(PlayerbotAI* botAI) { return new DisarmDebuffTrigger(botAI); }
     static Trigger* concussion_blow(PlayerbotAI* botAI) { return new ConcussionBlowTrigger(botAI); }
-    static Trigger* SwordAndBoard(PlayerbotAI* botAI) { return new SwordAndBoardTrigger(botAI); }
     static Trigger* shield_bash_on_enemy_healer(PlayerbotAI* botAI)
     {
         return new ShieldBashInterruptEnemyHealerSpellTrigger(botAI);
@@ -135,8 +129,6 @@ private:
         return new TwoTriggers(botAI, "intercept and far enemy", "light rage available");
     }
     static Trigger* intercept_on_snare_target(PlayerbotAI* botAI) { return new InterceptSnareTrigger(botAI); }
-    static Trigger* shockwave_on_snare_target(PlayerbotAI* botAI) { return new ShockwaveSnareTrigger(botAI); }
-    static Trigger* shockwave(PlayerbotAI* botAI) { return new ShockwaveTrigger(botAI); }
     static Trigger* commanding_shout(PlayerbotAI* botAI) { return new CommandingShoutTrigger(botAI); }
     static Trigger* taunt_on_snare_target(PlayerbotAI* botAI) { return new TauntSnareTrigger(botAI); }
     static Trigger* intercept(PlayerbotAI* botAI) { return new InterceptInterruptSpellTrigger(botAI); }
@@ -169,9 +161,9 @@ class WarriorAiObjectContextInternal : public NamedObjectContext<Action>
 public:
     WarriorAiObjectContextInternal()
     {
-        creators["devastate"] = &WarriorAiObjectContextInternal::devastate;
         creators["overpower"] = &WarriorAiObjectContextInternal::overpower;
         creators["charge"] = &WarriorAiObjectContextInternal::charge;
+        creators["tank charge"] = &WarriorAiObjectContextInternal::tank_charge;
         creators["bloodthirst"] = &WarriorAiObjectContextInternal::bloodthirst;
         creators["rend"] = &WarriorAiObjectContextInternal::rend;
         creators["rend on attacker"] = &WarriorAiObjectContextInternal::rend_on_attacker;
@@ -179,7 +171,6 @@ public:
         creators["death wish"] = &WarriorAiObjectContextInternal::death_wish;
         creators["recklessness"] = &WarriorAiObjectContextInternal::recklessness;
         creators["berserker rage"] = &WarriorAiObjectContextInternal::berserker_rage;
-        creators["victory rush"] = &WarriorAiObjectContextInternal::victory_rush;
         creators["execute"] = &WarriorAiObjectContextInternal::execute;
         creators["defensive stance"] = &WarriorAiObjectContextInternal::defensive_stance;
         creators["hamstring"] = &WarriorAiObjectContextInternal::hamstring;
@@ -204,8 +195,6 @@ public:
         creators["disarm"] = &WarriorAiObjectContextInternal::disarm;
         creators["sunder armor"] = &WarriorAiObjectContextInternal::sunder_armor;
         creators["last stand"] = &WarriorAiObjectContextInternal::last_stand;
-        creators["shockwave on snare target"] = &WarriorAiObjectContextInternal::shockwave_on_snare_target;
-        creators["shockwave"] = &WarriorAiObjectContextInternal::shockwave;
         creators["cleave"] = &WarriorAiObjectContextInternal::cleave;
         creators["concussion blow"] = &WarriorAiObjectContextInternal::concussion_blow;
         creators["shield bash on enemy healer"] = &WarriorAiObjectContextInternal::shield_bash_on_enemy_healer;
@@ -225,14 +214,10 @@ public:
         creators["taunt on snare target"] = &WarriorAiObjectContextInternal::taunt_on_snare_target;
         creators["intercept on enemy healer"] = &WarriorAiObjectContextInternal::intercept_on_enemy_healer;
         creators["intercept on snare target"] = &WarriorAiObjectContextInternal::intercept_on_snare_target;
-        creators["enraged regeneration"] = &WarriorAiObjectContextInternal::enraged_regeneration;
     }
 
 private:
-    static Action* devastate(PlayerbotAI* botAI) { return new CastDevastateAction(botAI); }
     static Action* last_stand(PlayerbotAI* botAI) { return new CastLastStandAction(botAI); }
-    static Action* shockwave(PlayerbotAI* botAI) { return new CastShockwaveAction(botAI); }
-    static Action* shockwave_on_snare_target(PlayerbotAI* botAI) { return new CastShockwaveSnareAction(botAI); }
     static Action* cleave(PlayerbotAI* botAI) { return new CastCleaveAction(botAI); }
     static Action* concussion_blow(PlayerbotAI* botAI) { return new CastConcussionBlowAction(botAI); }
     static Action* taunt(PlayerbotAI* botAI) { return new CastTauntAction(botAI); }
@@ -243,6 +228,7 @@ private:
     static Action* sunder_armor(PlayerbotAI* botAI) { return new CastSunderArmorAction(botAI); }
     static Action* overpower(PlayerbotAI* botAI) { return new CastOverpowerAction(botAI); }
     static Action* charge(PlayerbotAI* botAI) { return new CastChargeAction(botAI); }
+    static Action* tank_charge(PlayerbotAI* botAI) { return new CastTankChargeAction(botAI); }
     static Action* bloodthirst(PlayerbotAI* botAI) { return new CastBloodthirstAction(botAI); }
     static Action* rend(PlayerbotAI* botAI) { return new CastRendAction(botAI); }
     static Action* rend_on_attacker(PlayerbotAI* botAI) { return new CastRendOnAttackerAction(botAI); }
@@ -250,7 +236,6 @@ private:
     static Action* death_wish(PlayerbotAI* botAI) { return new CastDeathWishAction(botAI); }
     static Action* recklessness(PlayerbotAI* botAI) { return new CastRecklessnessAction(botAI); }
     static Action* berserker_rage(PlayerbotAI* botAI) { return new CastBerserkerRageAction(botAI); }
-    static Action* victory_rush(PlayerbotAI* botAI) { return new CastVictoryRushAction(botAI); }
     static Action* execute(PlayerbotAI* botAI) { return new CastExecuteAction(botAI); }
     static Action* defensive_stance(PlayerbotAI* botAI) { return new CastDefensiveStanceAction(botAI); }
     static Action* hamstring(PlayerbotAI* botAI) { return new CastHamstringAction(botAI); }
@@ -289,7 +274,6 @@ private:
     static Action* pummel(PlayerbotAI* botAI) { return new CastPummelAction(botAI); }
     static Action* pummel_on_enemy_healer(PlayerbotAI* botAI) { return new CastPummelOnEnemyHealerAction(botAI); }
     static Action* piercing_howl(PlayerbotAI* botAI) { return new CastPiercingHowlAction(botAI); }
-    static Action* enraged_regeneration(PlayerbotAI* botAI) { return new CastEnragedRegenerationAction(botAI); }
 };
 
 SharedNamedObjectContextList<Strategy> WarriorAiObjectContext::sharedStrategyContexts;

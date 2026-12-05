@@ -196,14 +196,6 @@ void ArmsWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     );
 
 
-    triggers.push_back(
-        new TriggerNode(
-            "victory rush",
-            {
-                NextAction("victory rush", ACTION_INTERRUPT)
-            }
-        )
-    );
 
     triggers.push_back(
         new TriggerNode(
@@ -241,14 +233,6 @@ void ArmsWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         )
     );
 
-    triggers.push_back(
-        new TriggerNode(
-            "medium health",
-            {
-                NextAction("enraged regeneration", ACTION_EMERGENCY)
-            }
-        )
-    );
 
     triggers.push_back(
         new TriggerNode(
