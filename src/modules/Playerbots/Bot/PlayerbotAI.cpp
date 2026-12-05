@@ -5166,6 +5166,33 @@ std::string const PlayerbotAI::HandleRemoteCommand(std::string const command)
             << " master=" << (master ? master->GetName() : "none")
             << " msit=" << ((master && master->IsSitState()) ? 1 : 0)
             << " mdist=" << (master ? bot->GetDistance(master) : -1.0f);
+
+        // Warrior stance-chain diagnosis (prot pull): the stance the server sees, the spec-pinned
+        // strategy wiring, and what the spell-name resolver produces for the stance/charge trio.
+        // sp(...)=0 means the name did not resolve to a spell the bot knows - that class action
+        // can never cast. 2457/71/100 are the classic ids (Battle/Defensive Stance, Charge); the
+        // 1.60 client may carry them under new ids, HasSpell tells the learned truth.
+        out << " form=" << uint32(bot->GetShapeshiftForm())
+            << " spec=" << uint32(AiFactory::GetPlayerSpecTab(bot))
+            << " vanguard=" << (bot->HasSpell(1310317) ? 1 : 0)
+            << " has(2457/71/100)=" << (bot->HasSpell(2457) ? 1 : 0)
+            << "/" << (bot->HasSpell(71) ? 1 : 0)
+            << "/" << (bot->HasSpell(100) ? 1 : 0)
+            << " sp(battle/def/charge)="
+            << GetAiObjectContext()->GetValue<uint32>("spell id", "battle stance")->Get()
+            << "/" << GetAiObjectContext()->GetValue<uint32>("spell id", "defensive stance")->Get()
+            << "/" << GetAiObjectContext()->GetValue<uint32>("spell id", "charge")->Get();
+        {
+            std::vector<std::string> const combatStrategies = GetStrategies(BOT_STATE_COMBAT);
+            std::ostringstream list;
+            for (std::string const& s : combatStrategies)
+            {
+                if (!list.str().empty())
+                    list << ",";
+                list << s;
+            }
+            out << " cstrat=" << list.str();
+        }
         return out.str();
     }
     else if (command == "target")

@@ -5,6 +5,7 @@
  */
 
 #include "GenericWarriorNonCombatStrategy.h"
+#include "AiFactory.h"
 #include "Playerbots.h"
 
 class GenericWarriorNonCombatStrategyActionNodeFactory : public NamedObjectFactory<ActionNode>
@@ -36,4 +37,12 @@ void GenericWarriorNonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& tr
     triggers.push_back(new TriggerNode("rarely", { NextAction("apply stone", 1.0f) }));
     triggers.push_back(new TriggerNode(
         "fear sleep sap", { NextAction("berserker rage", ACTION_EMERGENCY + 1) }));
+
+    // The charge opener must live on the NON-combat engine: ChargeTrigger only fires while the bot
+    // is out of combat, and the combat engine never runs at that point (the prot combat strategy
+    // wiring could therefore never charge - the tank walked into every pack). Fires when the bot
+    // has a selected target 8-25 yd away (master ordered attack / assist target); plain following
+    // has no target and never charges. "tank charge" runs the stance dance around the charge.
+    if (botAI->GetBot() && AiFactory::GetPlayerSpecTab(botAI->GetBot()) == WARRIOR_TAB_PROTECTION)
+        triggers.push_back(new TriggerNode("charge", { NextAction("tank charge", ACTION_MOVE + 10) }));
 }

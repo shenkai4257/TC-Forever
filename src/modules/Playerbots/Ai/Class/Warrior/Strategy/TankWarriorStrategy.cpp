@@ -11,7 +11,6 @@ class TankWarriorStrategyActionNodeFactory : public NamedObjectFactory<ActionNod
 public:
     TankWarriorStrategyActionNodeFactory()
     {
-        creators["charge"] = &charge;
         creators["sunder armor"] = &sunder_armor;
         creators["commanding shout"] = &commanding_shout;
         creators["last stand"] = &last_stand;
@@ -46,19 +45,6 @@ private:
             "sunder armor",
             /*P*/ {},
             /*A*/ { NextAction("melee") },
-            /*C*/ {}
-        );
-    }
-
-    static ActionNode* charge(PlayerbotAI* /*botAI*/)
-    {
-        // "tank charge" adds the Battle Stance swap as a runtime prerequisite for tanks without the
-        // Vanguard talent (or sitting in no stance after a revive); "reach melee" stays the
-        // alternative when the charge cannot fly (out of range, already in combat).
-        return new ActionNode(
-            "tank charge",
-            /*P*/ {},
-            /*A*/ { NextAction("reach melee") },
             /*C*/ {}
         );
     }
@@ -113,17 +99,10 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         )
     );
 
-    // Charge opens the pull: out of combat, 8-25 yards, and the only window in which it can be
-    // used at all (see ChargeTrigger). The old wiring hung it on "enemy out of melee", which also
-    // fires in combat and at any distance, so every attempt past the opener was refused.
-    triggers.push_back(
-        new TriggerNode(
-            "charge",
-            {
-                NextAction("charge", ACTION_MOVE + 10)
-            }
-        )
-    );
+    // Charge is NOT wired here on purpose: this is a combat strategy, its triggers only run while
+    // the bot is in the combat engine, and ChargeTrigger requires the bot to be OUT of combat -
+    // the two can never be true together, so the pull opener silently never fired. The opener
+    // lives in WarriorPullStrategy (pull action) and the non-combat engine's charge trigger.
 
     triggers.push_back(
         new TriggerNode(
