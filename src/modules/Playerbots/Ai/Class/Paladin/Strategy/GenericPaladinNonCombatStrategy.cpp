@@ -27,9 +27,9 @@ void GenericPaladinNonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& tr
 
     int specTab = AiFactory::GetPlayerSpecTab(botAI->GetBot());
     if (specTab == PALADIN_TAB_HOLY)
-        triggers.push_back(new TriggerNode("often", { NextAction("apply oil", ACTION_IDLE + 1.0f) }));
+        triggers.push_back(new TriggerNode("rarely", { NextAction("apply oil", ACTION_IDLE + 1.0f) }));
     if (specTab == PALADIN_TAB_PROTECTION || specTab == PALADIN_TAB_RETRIBUTION)
-        triggers.push_back(new TriggerNode("often", { NextAction("apply stone", ACTION_IDLE + 1.0f) }));
+        triggers.push_back(new TriggerNode("rarely", { NextAction("apply stone", ACTION_IDLE + 1.0f) }));
 
     // The blessing planner ("blessing needed" -> "cast blessing") is no longer wired here: it never
     // applied a blessing in live testing. The buff strategies (bwisdom/bmight/bsanc) hand out the

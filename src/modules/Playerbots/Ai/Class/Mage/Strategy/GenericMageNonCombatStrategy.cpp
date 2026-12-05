@@ -36,7 +36,7 @@ void GenericMageNonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigg
     NonCombatStrategy::InitTriggers(triggers);
 
     triggers.push_back(new TriggerNode("arcane intellect", { NextAction("arcane intellect", 21.0f) }));
-    triggers.push_back(new TriggerNode("often", { NextAction("apply oil", 1.0f) }));
+    triggers.push_back(new TriggerNode("rarely", { NextAction("apply oil", 1.0f) }));
 }
 
 void MageBuffManaStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)

@@ -5,6 +5,7 @@
  */
 
 #include "ChatPackets.h"
+#include "DB2Stores.h"
 #include "EmoteAction.h"
 #include "Event.h"
 #include "PlayerbotTextMgr.h"
@@ -116,6 +117,11 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
         WorldPacket payload(CMSG_SEND_TEXT_EMOTE, 4 + 4 + 16);
         WorldPackets::Chat::CTextEmote packet(std::move(payload));
         packet.EmoteID = int32(type);
+        // A real client fills SoundIndex with the race/gender voice-line id; a bot has no client, so
+        // the server must resolve it or observers get the animation and text without a voice.
+        if (EmotesTextSoundEntry const* soundEntry =
+                sDB2Manager.GetTextSoundEmoteFor(type, bot->GetRace(), uint8(bot->GetGender()), bot->GetClass()))
+            packet.SoundIndex = soundEntry->SoundID;
         packet.Target = (!bot->GetTarget().IsEmpty() && urand(0, 1)) ? bot->GetTarget() : ObjectGuid::Empty;
         bot->GetSession()->HandleTextEmoteOpcode(packet);
     }
@@ -759,8 +765,13 @@ bool EmoteAction::Execute(Event event)
         WorldPacket payload(CMSG_SEND_TEXT_EMOTE, 4 + 4 + 16);
         WorldPackets::Chat::CTextEmote packet(std::move(payload));
         packet.EmoteID = int32(textEmotes[param]);
+        if (EmotesTextSoundEntry const* soundEntry = sDB2Manager.GetTextSoundEmoteFor(
+                textEmotes[param], bot->GetRace(), uint8(bot->GetGender()), bot->GetClass()))
+            packet.SoundIndex = soundEntry->SoundID;
         packet.Target = (!bot->GetTarget().IsEmpty() && urand(0, 1)) ? bot->GetTarget() : ObjectGuid::Empty;
         bot->GetSession()->HandleTextEmoteOpcode(packet);
+        // One-shot emote animation: hold the engine so the next action is not played on top of it.
+        SetDuration(2000);
         return true;
     }
 
@@ -780,6 +791,8 @@ bool EmoteAction::Execute(Event event)
         emote = atoi(param.substr(4).c_str());
     }
 
+    // One-shot emote animation: hold the engine so the next action is not played on top of it.
+    SetDuration(2000);
     return Emote(GetTarget(), emote);
 }
 

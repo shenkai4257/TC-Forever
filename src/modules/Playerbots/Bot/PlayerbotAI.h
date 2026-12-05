@@ -399,6 +399,17 @@ public:
     void UpdateAI(uint32 elapsed, bool minimal = false) override;
     void UpdateAIInternal(uint32 elapsed, bool minimal = false) override;
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool canControlSelf);
+
+    // Food / drink recovery driven by PlayerbotAI: while seated the pools refill at 5% of their max
+    // per second (the buff tooltip rate - the rank spells carry no working effect rows on the 1.60
+    // client, so the aura is only the visual). Started by the food/drink actions; runs every tick,
+    // including while the AI hold freezes the decision engine, so no action can interrupt it.
+    // Released early by combat, standing up, or the master walking away.
+    void BeginRecovery(uint32 holdMs);
+    void EndRecovery(bool releaseHold, char const* reason = "unspecified");
+    bool IsInFoodRecovery() const { return _recoveryUntilMs != 0; }
+    uint32 ComputeRecoveryHoldMs() const;
+    static constexpr float RECOVERY_ABORT_MASTER_DISTANCE = 20.f;   // yards; follow takes over
     Engine* GetCurrentEngine() const { return currentEngine; }
     void SetActionDuration(Action const* action);
     using PlayerbotAIBase::SetActionDuration;
@@ -423,10 +434,14 @@ public:
     uint32 _lastEffectiveSpecId = 0;
     uint32 _lastSpecCheckMs = 0;
     bool _specStrategyRefreshPending = false;
+    // When a cast last stood the bot up. The master-sit sync keeps the bot on its feet for a short
+    // while afterwards instead of sitting it back down between two casts (sit/stand flicker).
+    uint32 _lastStandFromCastMs = 0;
     void ChangeEngine(BotState type);
     void ChangeEngineOnCombat();
     void ChangeEngineOnNonCombat();
     void DoNextAction(bool minimal = false);
+    void SyncMasterStandState();
     virtual bool DoSpecificAction(std::string const name, Event event = Event(), bool silent = false,
                                   std::string const qualifier = "");
     void ChangeStrategy(std::string const name, BotState type);
@@ -444,6 +459,7 @@ public:
     void ResetStrategies(bool load = false);
     void ReInitCurrentEngine();
     void Reset(bool full = false);
+    void ClearCombatState(bool died);
     void LeaveOrDisbandGroup();
     static bool IsTank(Player* player, bool bySpec = false);
     static bool IsHeal(Player* player, bool bySpec = false);
@@ -631,6 +647,17 @@ public:
     void AddTimedEvent(std::function<void()> callback, uint32 delayMs);
 
 private:
+    // Seat-and-regen refill loop (see BeginRecovery). 0 = inactive, else the absolute getMSTime()
+    // stamp at which the hold granted by the food/drink actions expires.
+    void UpdateFoodRecovery(uint32 elapsed);
+    uint32 _recoveryUntilMs = 0;
+    // Authoritative refill anchors: the pools are set every tick to base + 5%/s * elapsed since
+    // the anchor, so nothing else (item spell regen, auras) can fast-forward the recovery, and the
+    // client sees the same gradual refill the server computes.
+    uint32 _recoveryBaseHp = 0;
+    uint32 _recoveryBaseMana = 0;
+    uint32 _recoveryAnchorMs = 0;
+
     static void _fillGearScoreData(Player* player, Item* item, std::vector<uint32>* gearScore, uint32& twoHandScore,
                                    bool mixed = false);
     bool IsTellAllowed(PlayerbotSecurityLevel securityLevel = PLAYERBOT_SECURITY_ALLOW_ALL);

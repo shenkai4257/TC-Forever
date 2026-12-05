@@ -101,7 +101,11 @@ bool AttackAnythingAction::Execute(Event event)
         if (Unit* grindTarget = GetTarget())
         {
             context->GetValue<ObjectGuid>("pull target")->Set(grindTarget->GetGUID());
-            bot->GetMotionMaster()->Clear();
+            // Do not cut a jump/fall here: Clear() drops the jump generator without stopping its
+            // parabolic spline, which leaves the observer client without a landing animation
+            // state (sit/stand get ignored until an emote resets it).
+            if (!bot->HasUnitState(UNIT_STATE_JUMPING) && !bot->IsFalling())
+                bot->GetMotionMaster()->Clear();
             // bot->StopMoving();
         }
     }

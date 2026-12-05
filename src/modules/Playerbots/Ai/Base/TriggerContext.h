@@ -42,6 +42,9 @@ public:
         creators["seldom"] = &TriggerContext::seldom;
         creators["often"] = &TriggerContext::often;
         creators["very often"] = &TriggerContext::very_often;
+        // About once a minute: for checks whose effect lasts half an hour (weapon stones / oils),
+        // "often" (every ~10 s) is needlessly hot and stood bots up far too often.
+        creators["rarely"] = &TriggerContext::rarely;
 
         creators["force rebuff pending"] = &TriggerContext::force_rebuff_pending;
 
@@ -326,6 +329,9 @@ private:
     static Trigger* seldom(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "seldom", 300); }
     static Trigger* often(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "often", 5); }
     static Trigger* very_often(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "often", 3); }
+    // One check every ~60 s: RepeatDelay gates the checks to one per 2 s and the 1/30 chance makes the
+    // expected interval a minute. Used for the ~30 min weapon stone / oil buffs.
+    static Trigger* rarely(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "rarely", 30); }
     static Trigger* EnemyOutOfMelee(PlayerbotAI* botAI) { return new EnemyOutOfMeleeTrigger(botAI); }
     static Trigger* EnemyOutOfSpell(PlayerbotAI* botAI) { return new EnemyOutOfSpellRangeTrigger(botAI); }
     static Trigger* enemy_too_close_for_spell(PlayerbotAI* botAI) { return new EnemyTooCloseForSpellTrigger(botAI); }

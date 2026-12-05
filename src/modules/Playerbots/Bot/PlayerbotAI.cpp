@@ -289,6 +289,17 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bot->GetSession()->isLogingOut() || bot->IsDuringRemoveFromWorld())
         return;
 
+    // Mirror the master's sit/stand state EVERY tick. DoNextAction (where this used to live) is
+    // skipped while nextAICheckDelay is pending - up to MaxWaitForMove (5 s) after a follow, up to
+    // PassiveDelay (10 s) for dormant bots - so a short /sit by the master was simply not seen and
+    // the group stayed on its feet until the delay expired. Stand-state sync is presentation, not
+    // AI work, so it must not wait for an AI check.
+    SyncMasterStandState();
+
+    // Drive the eat/drink refill every tick: it must keep ticking while the AI hold (nextAICheckDelay)
+    // freezes the decision engine, which is exactly the state a seated recovery is in.
+    UpdateFoodRecovery(elapsed);
+
     // NOTE: do not re-assert combat from a victim here. Having a victim only means "the bot wants to
     // attack this unit" (it can be a target 40 yd away that it is still running towards), so calling
     // SetInCombatWith(victim) made the bot enter combat on its own, long before the mob ever noticed
@@ -300,11 +311,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // UNARMED: the weapon showed up only inside the attack animation and vanished the instant the
     // target died. Draw it like a player would. The core already sheathes bots again 3 s after the
     // fight (Player::Update, bot branch), so only the draw is missing here.
-    // Draw the weapon the moment the bot is in combat - not only once it has a victim. A bot pulled
-    // into combat by an attacker that it has not targeted yet still stands in the unarmed idle pose,
-    // which is what the owner kept seeing mid-fight. A real client only needs the combat flag for
-    // this, so bind the draw to IsInCombat() alone.
-    if (bot->IsInCombat())
+    // Draw the weapon the moment the bot is fighting - not only once the combat flag is set. A bot
+    // that swings first fights for ~3 s before the creature sets combat from its side, and a bot
+    // pulled in by an attacker it has not targeted yet still stands in the unarmed idle pose; both
+    // looked like "mid-fight the bot stands instead of holding its weapon". A victim/attacker means
+    // "we are fighting" just as much as the combat flag does.
+    if (bot->IsInCombat() || bot->GetVictim() || !bot->getAttackers().empty())
     {
         // Three cases, not two: melee draws its weapon, a hunter draws the bow at range but swaps to
         // the melee weapon when the target closes in (the client does that by itself, a bot has to
@@ -383,12 +395,16 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
     else
     {
-        if (inCombat && !isCasting)
-            ResetActionDuration();
-
-        // after combat, measure travel progress from the current spot
         if (inCombat)
+        {
+            // Leaving combat (or dying): drop the owner's attack order, the stale targets and the
+            // residual chase/attack state, so the bot does not walk back to the old mob after a
+            // resurrect and the client leaves the attack animation cleanly.
+            ClearCombatState(!bot->IsAlive());
+
+            // after combat, measure travel progress from the current spot
             rpgInfo.nearestMoveFarDis = FLT_MAX;
+        }
 
         inCombat = false;
     }
@@ -1127,6 +1143,52 @@ void PlayerbotAI::Reset(bool full)
     }
 }
 
+void PlayerbotAI::ClearCombatState(bool died)
+{
+    if (!bot || bot->HasUnitState(UNIT_STATE_IN_FLIGHT))
+        return;
+
+    // The owner's attack order (prioritized targets), the cached attacker list, the target pointers
+    // and the last movement live in the AI context, not in the engine, so they survive a fight: a
+    // bot walks back to the mob it lost to, or keeps attacking the old target. Drop them together
+    // with the attack/movement presentation state. Death/revive use the module's full Reset(true)
+    // instead - that also drops RPG/travel state and re-initializes every engine, which is too
+    // broad for a routine combat exit. `died` also stops any residual cast (on a normal combat exit
+    // a heal on the master is allowed to finish).
+    aiObjectContext->GetValue<Unit*>("current target")->Set(nullptr);
+    aiObjectContext->GetValue<Unit*>("old target")->Set(nullptr);
+    aiObjectContext->GetValue<Unit*>("enemy player target")->Set(nullptr);
+    aiObjectContext->GetValue<GuidVector>("prioritized targets")->Reset();
+    aiObjectContext->GetValue<GuidVector>("attackers")->Reset();
+    aiObjectContext->GetValue<ObjectGuid>("pull target")->Set(ObjectGuid::Empty);
+    aiObjectContext->GetValue<ObjectGuid>("pull strategy target")->Set(ObjectGuid::Empty);
+    aiObjectContext->GetValue<LootObject>("loot target")->Set(LootObject());
+    aiObjectContext->GetValue<GuidPosition>("rpg target")->Set(GuidPosition());
+    aiObjectContext->GetValue<LastMovement&>("last movement")->Get().Set(nullptr);
+    bot->SetTarget(ObjectGuid::Empty);
+
+    bot->AttackStop();
+    bot->StopMoving();
+    if (MotionMaster* mm = bot->GetMotionMaster())
+        mm->Clear();
+    bot->ClearUnitState(UNIT_STATE_CHASE | UNIT_STATE_FOLLOW | UNIT_STATE_MELEE_ATTACKING);
+    if (died)
+        bot->CastStop();
+
+    _lastStandFromCastMs = 0;
+    if (died || !bot->IsNonMeleeSpellCast(true))
+        ResetActionDuration();
+
+    rpgInfo.stuckTs = 0;
+    rpgInfo.stuckAttempts = 0;
+    rpgInfo.nearestMoveFarDis = FLT_MAX;
+
+    // A normal combat exit goes back to the non-combat engine; the dead/resurrect paths switch the
+    // engine themselves (DEAD / NON_COMBAT).
+    if (!died && currentEngine == engines[BOT_STATE_COMBAT])
+        ChangeEngine(BOT_STATE_NON_COMBAT);
+}
+
 void PlayerbotAI::LeaveOrDisbandGroup()
 {
     if (!bot || !bot->GetGroup() || IsSelfBot(bot))
@@ -1717,17 +1779,14 @@ void PlayerbotAI::DoNextAction(bool min)
             aiObjectContext->GetValue<uint32>("death count")->Set(++dCount);
         }
 
-        aiObjectContext->GetValue<Unit*>("current target")->Set(nullptr);
-        aiObjectContext->GetValue<Unit*>("enemy player target")->Set(nullptr);
-        aiObjectContext->GetValue<ObjectGuid>("pull target")->Set(ObjectGuid::Empty);
-        aiObjectContext->GetValue<ObjectGuid>("pull strategy target")->Set(ObjectGuid::Empty);
-        aiObjectContext->GetValue<LootObject>("loot target")->Set(LootObject());
-        // The owner's "attack" order lives in prioritized targets and would survive the death: a
-        // resurrected bot then walked back to a mob it lost the fight to. The up stream death path
-        // clears the other target values above but not this one. Clear it too, together with the
-        // commands queued while dead, so the bot starts its next life from what it sees then
-        // (attackers of the moment, the master's target, the group's kill target).
-        aiObjectContext->GetValue<GuidVector>("prioritized targets")->Reset();
+        // A death is a full AI reset, not just an attack cleanup. Reset() is the module's own
+        // baseline: it clears the target/attacker caches, the RPG/travel/last-movement/last-spell
+        // state and the whisper cache, drops every engine's queued actions and triggers, clears the
+        // motion generators (formation follow included) and puts the AI on the non-combat engine.
+        // The configured strategies are deliberately kept - they are the master's settings, not
+        // engine state. Enter the dead engine afterwards so auto-release / corpse / accept-resurrect
+        // keep working.
+        Reset(true);
         {
             std::scoped_lock lock(chatMutex);
             chatCommands.clear();
@@ -1740,8 +1799,30 @@ void PlayerbotAI::DoNextAction(bool min)
     // Change engine if just ressed (no movement update when rooted)
     if (currentEngine == engines[BOT_STATE_DEAD] && isBotAlive && !bot->HasUnitState(UNIT_STATE_ROOT))
     {
+        // The corpse engine can leave a grave/resser target and movement behind; start the new life
+        // from the same clean baseline death used.
+        Reset(true);
 
-        ChangeEngine(BOT_STATE_NON_COMBAT);
+        // A bot has no client to play its own resurrect animation, so the observer client can keep
+        // the death animation layer: the next fight shows the relaxed weapon-in-hand pose instead of
+        // the combat stance, and a later drink/sit bounces between sit and stand. An AI reset cannot
+        // reach that layer: engine state is never sent to the client, only packets are. This emote
+        // is the animation event a real player's own client would produce on resurrect (the same
+        // emulation as the bot sheath on combat start); every revive source lands in this branch.
+        // Say the revive line in the same step: the TALK gesture plays together with it.
+        if (GetMaster())
+            TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                "meeting_stone_revived", "I live, again!", {}));
+        bot->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
+
+        // The TALK gesture is a client animation of roughly 1.5-2 s. Hold the engine for it: without
+        // this the next tick started the post-resurrect self-heal immediately, so observers saw the
+        // line, the gesture and the Holy Light cast all at once.
+        SetNextCheckDelay(2000);
+
+        // Reset() already selected and re-initialized the non-combat engine; apply the per-entry
+        // rules ChangeEngine would have run.
+        ChangeEngineOnNonCombat();
         return;
     }
 
@@ -1770,45 +1851,8 @@ void PlayerbotAI::DoNextAction(bool min)
     else if (bot->isAFK() && !IsSelfBot(bot))
         bot->ToggleAFK();
 
-    if (master && master->IsInWorld())
-    {
-        float distance = ServerFacade::instance().GetDistance2d(bot, master);
-
-        if (master->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING) && distance < 20.0f)
-            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_WALKING);
-        else
-            bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
-
-        // A bot that sits down to eat or drink must stay seated: the recovery only ticks while
-        // sitting, and standing it up every AI tick dropped it back to the low-health/mana trigger,
-        // so it bounced between sit and stand (owner report 2026-11-29). The cheat food aura and
-        // the food/drink regen auras say the bot is recovering; a plain sit (inn, campfire) does not.
-        bool const seatedForRecovery = bot->IsSitState() &&
-            (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
-             bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
-
-        // The old code gated this on nextAICheckDelay < 1000: an idle bot's AI check delay is set
-        // to 1-2 s, so the gate never passed and the bot stayed on its feet while its owner sat
-        // down (owner report 2026-11-29). Compare the stand state instead and only send a change:
-        // SetStandState is idempotent state-wise, but every call sends a packet.
-        if (master->IsSitState())
-        {
-            if (!bot->isMoving() && distance < 10.0f && !bot->IsSitState())
-                bot->SetStandState(UNIT_STAND_STATE_SIT);
-        }
-        else
-        {
-            if (!bot->IsStandState() && !seatedForRecovery)
-            {
-                bot->SetStandState(UNIT_STAND_STATE_STAND);
-            }
-        }
-    }
-    else if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
-        bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
-    else if (bot->IsSitState() && !bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) &&
-             !bot->HasAuraType(SPELL_AURA_MOD_REGEN) && !bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN))
-        bot->SetStandState(UNIT_STAND_STATE_STAND);
+    // The master sit/stand sync moved to SyncMasterStandState(), called from UpdateAI every tick:
+    // gating it on DoNextAction meant a pending AI check delay (up to 10 s) hid a short /sit.
 
     bool hasMountAura = bot->HasAuraType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED) ||
                         bot->HasAuraType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
@@ -1816,6 +1860,67 @@ void PlayerbotAI::DoNextAction(bool min)
     {
         bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED);
         bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
+    }
+}
+
+// Called from UpdateAI every tick (not only when an AI check is due): a group bot must mirror the
+// master's sit/stand state immediately, otherwise a short /sit is missed until nextAICheckDelay
+// (up to MaxWaitForMove 5 s after a follow, PassiveDelay 10 s for a dormant bot) expires.
+void PlayerbotAI::SyncMasterStandState()
+{
+    if (!bot || !bot->IsAlive() || !bot->GetSession() || !bot->IsInWorld() ||
+        bot->IsBeingTeleported() || bot->GetSession()->isLogingOut() || bot->IsDuringRemoveFromWorld())
+        return;
+
+    Player* master = GetMaster();
+    if (!master || !master->IsInWorld())
+    {
+        if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
+            bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
+        else if (!IsInFoodRecovery() && bot->IsSitState() &&
+                 !bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) &&
+                 !bot->HasAuraType(SPELL_AURA_MOD_REGEN) && !bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN))
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+        return;
+    }
+
+    float distance = ServerFacade::instance().GetDistance2d(bot, master);
+
+    if (master->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING) && distance < 20.0f)
+        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_WALKING);
+    else
+        bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
+
+    // A bot that sits down to eat or drink must stay seated: the recovery only ticks while sitting,
+    // and standing it up every tick dropped it back to the low-health/mana trigger, so it bounced
+    // between sit and stand (owner report 2026-11-29). The cheat food aura and the food/drink regen
+    // auras say the bot is recovering; a plain sit (inn, campfire) does not.
+    bool const seatedForRecovery = bot->IsSitState() &&
+        (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
+         bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
+
+    if (master->IsSitState())
+    {
+        // A seated master must not leave a follow/formation generator running on the bot: it
+        // re-paths the seated unit, and every movement start stands the bot up again
+        // (MoveSplineInit), so the group ends up standing around the sitting master.
+        // Do not sit the bot down while a cast is running, nor right after a cast stood it up:
+        // sitting between two casts made a seated follower flicker on every tick and aborted the
+        // cast it had just started.
+        bool const justStoodForCast =
+            _lastStandFromCastMs != 0 && getMSTime() - _lastStandFromCastMs < 2000;
+        if (distance < 10.0f && !bot->IsSitState() && !bot->IsInCombat() &&
+            !bot->IsNonMeleeSpellCast(false) && !justStoodForCast)
+        {
+            bot->StopMoving();
+            if (MotionMaster* mm = bot->GetMotionMaster())
+                mm->Clear();
+            bot->SetStandState(UNIT_STAND_STATE_SIT);
+        }
+    }
+    else if (!bot->IsStandState() && !seatedForRecovery && !IsInFoodRecovery())
+    {
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
     }
 }
 
@@ -2120,6 +2225,11 @@ bool PlayerbotAI::PlayEmote(uint32 emote)
     WorldPacket payload(CMSG_SEND_TEXT_EMOTE, 4 + 4 + 16);
     WorldPackets::Chat::CTextEmote packet(std::move(payload));
     packet.EmoteID = int32(emote);
+    // Resolve the race/gender voice line the way a client would; otherwise the text emote reaches
+    // observers without its sound (SoundIndex 0).
+    if (EmotesTextSoundEntry const* soundEntry =
+            sDB2Manager.GetTextSoundEmoteFor(emote, bot->GetRace(), uint8(bot->GetGender()), bot->GetClass()))
+        packet.SoundIndex = soundEntry->SoundID;
     packet.Target = (master && (ServerFacade::instance().GetDistance2d(bot, master) < 30.0f) && urand(0, 1)) ? master->GetGUID()
                     : (!bot->GetTarget().IsEmpty() && urand(0, 1))                                          ? bot->GetTarget()
                                                                                                             : ObjectGuid::Empty;
@@ -3478,36 +3588,29 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget)
     // bot->ClearUnitState(UNIT_STATE_CHASE);
     // bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
-    bool failWithDelay = false;
     if (!bot->IsStandState())
     {
         // Recovery first: a bot that sat down to eat or drink must not be stood up by an unrelated
-        // cast. Standing ends the food/drink aura, so one buff, heal or chant made it hop up, lose
-        // the recovery and sit down again (owner report 2026-11-29). Item casts (the food and drink
-        // themselves) still pass, and combat always wins over resting.
+        // cast. Item casts (the food and drink themselves) still pass, and combat always wins over
+        // resting.
         bool const seatedForRecovery = !itemTarget && !bot->IsInCombat() && bot->IsSitState() &&
             (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
              bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
-        if (seatedForRecovery)
+        if (seatedForRecovery || IsInFoodRecovery())
             return false;
+        // Stand up and cast in the same tick. The old code returned here and retried on the next
+        // tick, but the master-sit sync sat the bot back down at the end of this tick, so a seated
+        // follower bounced between sit and stand every tick and never finished a cast. SetStandState
+        // updates the unit field synchronously, so the spell below is prepared by a standing bot.
         bot->SetStandState(UNIT_STAND_STATE_STAND);
-        failWithDelay = true;
+        _lastStandFromCastMs = getMSTime();
     }
 
     ObjectGuid oldSel = bot->GetSelectedUnit() ? bot->GetSelectedUnit()->GetGUID() : ObjectGuid();
     bot->SetSelection(target->GetGUID());
     WorldObject* faceTo = target;
     if (!bot->HasInArc(CAST_ANGLE_IN_FRONT, faceTo) && (spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT))
-    {
         ServerFacade::instance().SetFacingTo(bot, faceTo);
-        // failWithDelay = true;
-    }
-
-    if (failWithDelay)
-    {
-        SetNextCheckDelay(sPlayerbotAIConfig.ReactDelay);
-        return false;
-    }
 
     Spell* spell = new Spell(bot, spellInfo, TRIGGERED_NONE);
 
@@ -3765,32 +3868,25 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     // bot->ClearUnitState(UNIT_STATE_CHASE);
     // bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
-    bool failWithDelay = false;
     if (!bot->IsStandState())
     {
         // Recovery first: a bot that sat down to eat or drink must not be stood up by an unrelated
-        // cast. Standing ends the food/drink aura, so one buff, heal or chant made it hop up, lose
-        // the recovery and sit down again (owner report 2026-11-29). Item casts (the food and drink
-        // themselves) still pass, and combat always wins over resting.
+        // cast. Item casts (the food and drink themselves) still pass, and combat always wins over
+        // resting.
         bool const seatedForRecovery = !itemTarget && !bot->IsInCombat() && bot->IsSitState() &&
             (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
              bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
-        if (seatedForRecovery)
+        if (seatedForRecovery || IsInFoodRecovery())
             return false;
+        // Same-tick cast, for the same reason as the unit-target overload above.
         bot->SetStandState(UNIT_STAND_STATE_STAND);
-        failWithDelay = true;
+        _lastStandFromCastMs = getMSTime();
     }
 
     ObjectGuid oldSel = bot->GetSelectedUnit() ? bot->GetSelectedUnit()->GetGUID() : ObjectGuid();
 
     if (!bot->isMoving())
         bot->SetFacingTo(bot->GetAbsoluteAngle(x, y));
-
-    if (failWithDelay)
-    {
-        SetNextCheckDelay(sPlayerbotAIConfig.GlobalCoolDown);
-        return false;
-    }
 
     Spell* spell = new Spell(bot, spellInfo, TRIGGERED_NONE);
 
@@ -5039,6 +5135,39 @@ std::string const PlayerbotAI::HandleRemoteCommand(std::string const command)
             << data.lastMoveShort.GetOrientation();
         return out.str();
     }
+    else if (command == "anim")
+    {
+        // Server-side animation-relevant state, for diagnosing a stuck client animation state
+        // machine (bot ignores sit/stand after a long run until an emote resets it).
+        std::ostringstream out;
+        out << "stand=" << uint32(bot->GetStandState())
+            << " emote=" << uint32(bot->GetEmoteState())
+            << " mounted=" << (bot->IsMounted() ? 1 : 0)
+            << " sit=" << (bot->IsSitState() ? 1 : 0)
+            << " flying=" << (bot->IsFlying() ? 1 : 0)
+            << " gen=" << uint32(bot->GetMotionMaster()->GetCurrentMovementGeneratorType())
+            << " moving=" << (bot->isMoving() ? 1 : 0)
+            << " spline=" << (bot->movespline->Finalized() ? "done" : "run")
+            << " elapsed=" << bot->movespline->timePassed()
+            << " dur=" << bot->movespline->Duration()
+            << " mflags=0x" << std::hex << bot->m_movementInfo.GetMovementFlags() << std::dec
+            << " jumping=" << (bot->HasUnitState(UNIT_STATE_JUMPING) ? 1 : 0)
+            << " followmove=" << (bot->HasUnitState(UNIT_STATE_FOLLOW_MOVE) ? 1 : 0)
+            << " chase=" << (bot->HasUnitState(UNIT_STATE_CHASE) ? 1 : 0)
+            << " inflight=" << (bot->HasUnitState(UNIT_STATE_IN_FLIGHT) ? 1 : 0);
+
+        // Why the master-sit block may not fire: its gate is inside DoNextAction, which only runs
+        // when the AI check delay expired (CanUpdateAI) and the bot is allowed to be active.
+        Player* master = GetMaster();
+        out << " combat=" << (bot->IsInCombat() ? 1 : 0)
+            << " casting=" << (bot->IsNonMeleeSpellCast(false) ? 1 : 0)
+            << " allow=" << (AllowActivity() ? 1 : 0)
+            << " nextcheck=" << nextAICheckDelay
+            << " master=" << (master ? master->GetName() : "none")
+            << " msit=" << ((master && master->IsSitState()) ? 1 : 0)
+            << " mdist=" << (master ? bot->GetDistance(master) : -1.0f);
+        return out.str();
+    }
     else if (command == "target")
     {
         Unit* target = *GetAiObjectContext()->GetValue<Unit*>("current target");
@@ -5866,6 +5995,126 @@ int32 PlayerbotAI::GetNearGroupMemberCount(float dis)
         }
     }
     return count;
+}
+
+// Food / drink recovery: refill both pools at 5% of their max per second (the buff tooltip rate).
+// The rank spells themselves carry no working effect rows on the 1.60 client (the SpellEffect
+// store has no rows below id 34312 and the old fallback aura had none either), so without this
+// loop the bot "regenerates" only through its natural resting regen - the seated recovery crawled.
+// UpdateAI drives this before the reaction step, so it keeps ticking inside the AI hold window,
+// where no action (and no movement) can run.
+//
+// Hold length from the refill rate: the pools refill at 5% of their max per second, so the hold
+// mirrors the largest missing fraction (a fully missing pool = 20 s).
+uint32 PlayerbotAI::ComputeRecoveryHoldMs() const
+{
+    uint32 const maxHealth = bot->GetMaxHealth();
+    float const hpMissing = maxHealth ? 1.f - float(bot->GetHealth()) / float(maxHealth) : 0.f;
+
+    uint32 const maxMana = bot->GetMaxPower(POWER_MANA);
+    float const manaMissing = maxMana ? 1.f - float(bot->GetPower(POWER_MANA)) / float(maxMana) : 0.f;
+
+    float const missing = std::clamp(std::max(hpMissing, manaMissing), 0.f, 1.f);
+    return uint32(missing * 20000.f);   // 5% of the pool per second
+}
+
+void PlayerbotAI::BeginRecovery(uint32 holdMs)
+{
+    if (!holdMs)
+        return;   // pools already full
+
+    // Anchor the authoritative refill curve on the first start (eat + drink both call this and
+    // keep the longer hold).
+    if (!_recoveryUntilMs)
+    {
+        _recoveryBaseHp = bot->GetHealth();
+        _recoveryBaseMana = bot->GetMaxPower(POWER_MANA) ? bot->GetPower(POWER_MANA) : 0;
+        _recoveryAnchorMs = getMSTime();
+    }
+
+    // Eat and drink may both start (health and mana missing): keep the longer hold.
+    uint32 const until = getMSTime() + holdMs;
+    if (until > _recoveryUntilMs)
+        _recoveryUntilMs = until;
+}
+
+void PlayerbotAI::EndRecovery(bool releaseHold, char const* reason)
+{
+    TC_LOG_DEBUG("playerbots", "[recovery-end] {} reason={} hp={}/{} mana={}/{}",
+        bot->GetName(), reason, bot->GetHealth(), bot->GetMaxHealth(),
+        bot->GetMaxPower(POWER_MANA) ? bot->GetPower(POWER_MANA) : 0, bot->GetMaxPower(POWER_MANA));
+
+    _recoveryUntilMs = 0;
+    _recoveryBaseHp = 0;
+    _recoveryBaseMana = 0;
+    _recoveryAnchorMs = 0;
+    if (releaseHold)
+        ResetActionDuration();   // drop the AI hold so follow / combat take over immediately
+}
+
+void PlayerbotAI::UpdateFoodRecovery(uint32 /*elapsed*/)
+{
+    if (!_recoveryUntilMs)
+        return;
+
+    // Combat and stand-up release it: combat resets the hold anyway, and without a seat no refill
+    // may continue.
+    if (bot->IsInCombat() || !bot->IsSitState())
+    {
+        EndRecovery(true, bot->IsInCombat() ? "combat" : "stood-up");
+        return;
+    }
+
+    // The master walking away hands control to follow: abort the recovery instead of sitting it
+    // out to full while the group moves off.
+    if (Player* recoveryMaster = GetMaster())
+    {
+        float const masterDist = recoveryMaster->GetExactDist2d(bot);
+        if (recoveryMaster->GetMapId() == bot->GetMapId() && masterDist > RECOVERY_ABORT_MASTER_DISTANCE)
+        {
+            EndRecovery(true, "master-far");
+            return;
+        }
+    }
+
+    // Authoritative 5%-of-max-per-second refill: the pools are set to the curve value every tick,
+    // which overwrites any other regen source and keeps the server and the client on the same
+    // gradual curve. Server-side duration = missing fraction x 20 s.
+    float const progress = 0.05f * float(getMSTime() - _recoveryAnchorMs) / 1000.f;
+    uint32 const maxHealth = bot->GetMaxHealth();
+    bot->SetHealth(std::min<uint32>(maxHealth,
+        _recoveryBaseHp + uint32(maxHealth * progress + 0.5f)));
+
+    uint32 const maxMana = bot->GetMaxPower(POWER_MANA);
+    if (maxMana)
+        bot->SetPower(POWER_MANA, std::min<uint32>(maxMana,
+            _recoveryBaseMana + uint32(maxMana * progress + 0.5f)));
+
+    // Done refilling: stand up and release the hold at once. Without the explicit stand the bot
+    // stayed seated after finishing (nothing else stands it up while the master is idle), which
+    // read as "still eating" and turned every following hit into another sit/stand round.
+    bool const manaDone = !maxMana || bot->GetPower(POWER_MANA) >= maxMana;
+    if (bot->GetHealth() >= maxHealth && manaDone)
+    {
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+        EndRecovery(true, "full");
+        return;
+    }
+
+    if (getMSTime() >= _recoveryUntilMs)
+    {
+        // Hold ran out before the pools are full (tick rounding, or a master command consumed part
+        // of the window): extend it so the bot is not stood up mid-drink once the pools cross the
+        // eat/drink trigger threshold - that crossing is what kept bots oscillating at 65-100%.
+        uint32 const tail = ComputeRecoveryHoldMs();
+        if (tail)
+        {
+            _recoveryUntilMs = getMSTime() + tail;
+            SetNextCheckDelay(tail);
+        }
+        else
+            EndRecovery(true, "hold-expired");
+    }
 }
 
 bool PlayerbotAI::CanMove()

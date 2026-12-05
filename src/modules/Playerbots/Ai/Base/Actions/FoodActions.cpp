@@ -12,41 +12,12 @@
 namespace
 {
 
-// Graccu's Mince Meat Fruitcake: 5% health and mana per second for 20s. Mana regen is continuous,
-// but health regen is applied in 2s lumps of 10%, timed by the server's update loop, not the aura.
-constexpr uint32 SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE = 25990;
-constexpr uint32 RECOVERY_MAX_MS = 20 * IN_MILLISECONDS;
-constexpr uint32 REGEN_TICK_MS = 2 * IN_MILLISECONDS;
-
 bool IsFullMana(Player* bot)
 {
     return bot->GetPower(POWER_MANA) >= bot->GetMaxPower(POWER_MANA);
 }
 
-// Rounded up since partial ticks provide no regen value.
-uint32 RecoveryTicks(uint32 current, uint32 max)
-{
-    if (!max || current >= max)
-        return 0;
-
-    uint32 const missing = max - current;
-    uint32 const ticksPerPool = RECOVERY_MAX_MS / REGEN_TICK_MS;
-    return (missing * ticksPerPool + max - 1) / max;
-}
-
-// Larger gap of the two pools, plus a tick because the next health regen tick can be up to 2s away.
-// Capped at the aura's max duration, so the bot never sits longer than a player could.
-uint32 FoodCheatRecoveryDurationMs(Player* bot)
-{
-    uint32 ticks = RecoveryTicks(bot->GetHealth(), bot->GetMaxHealth());
-
-    if (uint32 const maxMana = bot->GetMaxPower(POWER_MANA))
-        ticks = std::max(ticks, RecoveryTicks(bot->GetPower(POWER_MANA), maxMana));
-
-    return std::min((ticks + 1) * REGEN_TICK_MS, RECOVERY_MAX_MS);
-}
-
-uint32 StartFoodCheatRecovery(Player* bot)
+uint32 StartFoodCheatRecovery(PlayerbotAI* botAI, Player* bot)
 {
     bot->ClearUnitState(UNIT_STATE_CHASE);
     bot->ClearUnitState(UNIT_STATE_FOLLOW);
@@ -57,9 +28,14 @@ uint32 StartFoodCheatRecovery(Player* bot)
     bot->SetStandState(UNIT_STAND_STATE_SIT);
     bot->CastStop();
 
-    uint32 const durationMs = FoodCheatRecoveryDurationMs(bot);
-    bot->AddAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE, bot);
-    return durationMs;
+    // Hold the decision engine for exactly the missing fraction: PlayerbotAI::UpdateFoodRecovery
+    // refills both pools at 5% of their max per second (the tooltip rate) and releases the hold
+    // when they are full. The rank food/drink spells carry no working effect rows on the 1.60
+    // client, so without the driven refill the bot only got its natural resting regen - the
+    // "recovery crawls" complaint.
+    uint32 const holdMs = botAI->ComputeRecoveryHoldMs();
+    botAI->BeginRecovery(holdMs);
+    return holdMs;
 }
 
 bool IsDisallowedFoodState(Player* bot)
@@ -76,20 +52,62 @@ bool IsDisallowedFoodState(Player* bot)
 
     return bot->GetClass() == CLASS_PRIEST && bot->GetShapeshiftForm() == FORM_SPIRIT_OF_REDEMPTION;
 }
+
+// The recovery is a group convenience, not a reason to fall behind: when the master is farther
+// than the abort distance, follow must win and the bot must not sit at all. Without this check the
+// food action started a recovery every tick while the master was out of range, UpdateFoodRecovery
+// aborted it on the same tick (master-far) and released the hold, and the two loops produced a
+// SIT -> STAND -> SIT flap for as long as the master stayed away.
+bool MasterTooFarForRecovery(PlayerbotAI* botAI, Player* bot)
+{
+    Player* master = botAI->GetMaster();
+    if (!master || master->GetMapId() != bot->GetMapId())
+        return false;
+
+    return master->GetExactDist2d(bot) > PlayerbotAI::RECOVERY_ABORT_MASTER_DISTANCE;
+}
 } // end anonymous namespace
 
 bool DrinkAction::Execute(Event event)
 {
-    if (IsDisallowedFoodState(bot))
+    if (IsDisallowedFoodState(bot) || bot->IsInCombat())
+        return false;
+
+    if (MasterTooFarForRecovery(botAI, bot))
         return false;
 
     if (botAI->HasCheat(BotCheatMask::food))
     {
-        SetDuration(StartFoodCheatRecovery(bot));
+        // Already drinking: keep the seat and re-derive the hold tail from the remaining missing
+        // fraction. Only while the recovery is actually running - after an interruption (combat,
+        // the master walking off) the hold must stay released so follow can take over.
+        if (botAI->IsInFoodRecovery())
+        {
+            if (!bot->isMoving() && !bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_SIT);
+            SetDuration(botAI->ComputeRecoveryHoldMs());
+            return true;
+        }
+
+        if (bot->isMoving())
+            return false;   // the drink would only cancel
+
+        SetDuration(StartFoodCheatRecovery(botAI, bot));
         return true;
     }
 
-    return UseItemAction::Execute(event);
+    // Real food / drink from the inventory: same treatment as the cheat supply - sit down, hold
+    // the engine and refill at the tooltip rate (these 1.12 rank spells have no working effect
+    // rows on the 1.60 client either, so without the driven refill the item is an icon only).
+    bool const used = UseItemAction::Execute(event);
+    if (used)
+    {
+        bot->SetStandState(UNIT_STAND_STATE_SIT);
+        uint32 const holdMs = botAI->ComputeRecoveryHoldMs();
+        botAI->BeginRecovery(holdMs);
+        SetDuration(holdMs);
+    }
+    return used;
 }
 
 bool DrinkAction::isUseful()
@@ -110,16 +128,40 @@ bool DrinkAction::isPossible()
 
 bool EatAction::Execute(Event event)
 {
-    if (IsDisallowedFoodState(bot))
+    if (IsDisallowedFoodState(bot) || bot->IsInCombat())
+        return false;
+
+    if (MasterTooFarForRecovery(botAI, bot))
         return false;
 
     if (botAI->HasCheat(BotCheatMask::food))
     {
-        SetDuration(StartFoodCheatRecovery(bot));
+        // Already eating: keep the seat and re-derive the hold tail (see DrinkAction::Execute).
+        if (botAI->IsInFoodRecovery())
+        {
+            if (!bot->isMoving() && !bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_SIT);
+            SetDuration(botAI->ComputeRecoveryHoldMs());
+            return true;
+        }
+
+        if (bot->isMoving())
+            return false;   // the food would only cancel
+
+        SetDuration(StartFoodCheatRecovery(botAI, bot));
         return true;
     }
 
-    return UseItemAction::Execute(event);
+    // Real food / drink from the inventory (see DrinkAction::Execute).
+    bool const used = UseItemAction::Execute(event);
+    if (used)
+    {
+        bot->SetStandState(UNIT_STAND_STATE_SIT);
+        uint32 const holdMs = botAI->ComputeRecoveryHoldMs();
+        botAI->BeginRecovery(holdMs);
+        SetDuration(holdMs);
+    }
+    return used;
 }
 
 bool EatAction::isUseful()

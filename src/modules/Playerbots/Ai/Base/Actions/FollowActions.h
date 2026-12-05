@@ -20,8 +20,10 @@ public:
     bool isUseful() override;
     bool CanDeadFollow(Unit* target);
 
-    // Random "human-like" hop while following the master: one jump now, a second one after landing.
-    bool DoRandomJump();
+    // Random "human-like" hop while following the master: one jump now, a second one 3-4 s later
+    // (and only once the bot has landed). Static so a GM command can trigger a single jump
+    // directly for visual testing without moving the master around.
+    static bool DoRandomJump(Player* bot);
 
 private:
     // State for the MoveFollow-based formation follow (see Execute): the core follow generator

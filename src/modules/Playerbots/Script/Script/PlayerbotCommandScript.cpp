@@ -8,6 +8,7 @@
 #include "ChatCommand.h"
 #include "ChatCommandTags.h"
 #include "DatabaseEnv.h"
+#include "FollowActions.h"
 #include "GridDefines.h"
 #include "GuildTaskMgr.h"
 #include "Map.h"
@@ -48,6 +49,7 @@ public:
         static ChatCommandTable playerbotsCommandTable = {
             {"bot", HandlePlayerbotCommand, rbac::RBAC_ROLE_PLAYER, Console::No},
             {"exec", HandleExecCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
+            {"jump", HandleJumpCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"inspect", HandleInspectCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"gtask", HandleGuildTaskCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"pmon", HandlePerfMonCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
@@ -99,6 +101,26 @@ public:
         return true;
     }
 
+    // Test/debug: trigger one random human-like hop on the bot right now, so the jump animation and
+    // packet stream can be observed without the master running around waiting for the 20 s random roll.
+    static bool HandleJumpCommand(ChatHandler* handler, PlayerIdentifier target)
+    {
+        PlayerbotAI* botAI = GetOnlineBotAI(handler, target);
+        if (!botAI)
+            return false;
+
+        Player* bot = botAI->GetBot();
+        if (!FollowAction::DoRandomJump(bot))
+        {
+            handler->SendSysMessage(Trinity::StringFormat(
+                "{}: cannot jump here (dead, falling, steep slope, low ceiling or invalid ground)", target.GetName()));
+            return false;
+        }
+
+        handler->SendSysMessage(Trinity::StringFormat("{}: jump", target.GetName()));
+        return true;
+    }
+
     static bool HandleInspectCommand(ChatHandler* handler, PlayerIdentifier target, Tail command)
     {
         PlayerbotAI* botAI = GetOnlineBotAI(handler, target);
@@ -108,7 +130,7 @@ public:
         if (command.empty())
         {
             handler->SendSysMessage("Usage: .playerbots inspect <bot> <query> (state, position, tpos, "
-                                    "movement, target, hp, strategy, action, values, travel, budget)");
+                                    "movement, anim, target, hp, strategy, action, values, travel, budget)");
             return false;
         }
 

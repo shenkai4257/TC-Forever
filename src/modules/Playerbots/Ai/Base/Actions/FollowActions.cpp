@@ -10,6 +10,7 @@
 #include "LastMovementValue.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "Random.h"
 #include "Timer.h"
 #include "Position.h"
@@ -108,6 +109,18 @@ namespace
 
 bool FollowAction::Execute(Event /*event*/)
 {
+    // A deliberately seated bot (food/drink recovery, or mirroring the sitting master nearby) must
+    // not be re-positioned by the follow/formation movement generator. Retargeting the formation
+    // slot while seated emits movement splines with the server still on SIT; the client animates
+    // the moving unit as standing and the sit never applies.
+    if (bot->IsSitState())
+    {
+        Player* master = botAI->GetMaster();
+        if (botAI->IsInFoodRecovery() ||
+            (master && master->IsSitState() && bot->GetDistance(master) < 10.0f))
+            return false;
+    }
+
     Formation* formation = AI_VALUE(Formation*, "formation");
     std::string const target = formation->GetTargetName();
 
@@ -185,8 +198,13 @@ bool FollowAction::Execute(Event /*event*/)
 
                 if (movingAllowed && !dupMove && !waiting)
                 {
+                    // Seated food/drink recovery owns the stand state: hold active = keep the seat.
                     if (bot->IsSitState())
+                    {
+                        if (botAI->IsInFoodRecovery())
+                            return false;
                         bot->SetStandState(UNIT_STAND_STATE_STAND);
+                    }
 
                     bot->CastStop();
 
@@ -228,21 +246,28 @@ bool FollowAction::Execute(Event /*event*/)
         {
             uint32 const now = getMSTime();
 
-            // The second hop of the pair, right after the first one lands.
+            // The second hop of the pair, 3-4 s later so the two jumps read as separate hops.
+            // Never launch it from mid-air: if the first jump has not landed yet (longer fall, jump
+            // off a ledge) the takeoff is pushed back until the bot is grounded again.
             if (pendingSecondJump && now >= secondJumpTime)
             {
-                pendingSecondJump = false;
-                if (DoRandomJump())
-                    return true;
+                if (bot->HasUnitState(UNIT_STATE_JUMPING) || bot->IsFalling())
+                    secondJumpTime = now + 200;
+                else
+                {
+                    pendingSecondJump = false;
+                    if (DoRandomJump(bot))
+                        return true;
+                }
             }
 
             float const distToMaster = bot->GetDistance(master);
             if (!pendingSecondJump && distToMaster > 5.0f && distToMaster < 30.0f &&
-                (now - lastJumpTime) > 20000 && urand(0, 100) < 5 && DoRandomJump())
+                (now - lastJumpTime) > 20000 && urand(0, 100) < 5 && DoRandomJump(bot))
             {
                 lastJumpTime = now;
                 pendingSecondJump = true;
-                secondJumpTime = now + 850;   // ~0.81s flight + a little slack
+                secondJumpTime = now + 3000 + urand(0, 1000);   // 3-4 s between the two hops
                 return true;
             }
         }
@@ -305,6 +330,14 @@ bool FollowAction::Execute(Event /*event*/)
         if (!needsRebuild)
             return true;   // already following with compatible parameters
 
+        // Never rebuild the follow generator during a jump/fall. MotionMaster::Clear() removes the
+        // jump generator and clears UNIT_STATE_JUMPING, but does NOT stop the parabolic spline:
+        // the unit keeps flying while our broadcast no longer tags it as airborne, so the observer
+        // client never gets a landing and its animation state machine stays stuck (sit/stand then
+        // ignored until an emote resets it). Wait for the landing; the next tick rebuilds.
+        if (bot->HasUnitState(UNIT_STATE_JUMPING) || bot->IsFalling())
+            return true;
+
         if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
             bot->GetMotionMaster()->Clear();
 
@@ -326,6 +359,15 @@ bool FollowAction::Execute(Event /*event*/)
 
 bool FollowAction::isUseful()
 {
+    // Same hold as Execute: while the bot is intentionally seated, follow must not run at all.
+    if (bot->IsSitState())
+    {
+        Player* master = botAI->GetMaster();
+        if (botAI->IsInFoodRecovery() ||
+            (master && master->IsSitState() && bot->GetDistance(master) < 10.0f))
+            return false;
+    }
+
     // move from group takes priority over follow as it's added and removed automatically
     // (without removing/adding follow)
     if (botAI->HasStrategy("move from group", BOT_STATE_COMBAT) ||
@@ -399,36 +441,120 @@ bool FollowAction::CanDeadFollow(Unit* target)
     return true;
 }
 
-bool FollowAction::DoRandomJump()
+bool FollowAction::DoRandomJump(Player* bot)
 {
-    // Measured 1.60 client jump parameters: vertical 7.96 y/s, gravity 19.6 y/s^2, horizontal = run
-    // speed. Flight time 2*v/g = 0.812 s, jump distance 5.69 y, apex 1.62 y.
+    if (!bot || !bot->IsAlive())
+        return false;
+
+    // No jump while already airborne: the old second-hop code could launch from mid-fall.
+    if (bot->HasUnitState(UNIT_STATE_JUMPING) || bot->IsFalling())
+        return false;
+
+    // Measured 1.60 client jump parameters: vertical 7.96 y/s, gravity 19.6 y/s^2. These are the only
+    // inputs: the flight is the physical arc, and the landing point is where that arc meets the
+    // terrain - NOT a fixed flight time with the takeoff height copied to the landing spot. That
+    // fixed-time version landed in mid-air on a descending slope and under the ground on an
+    // ascending one; both are just the same arc/ground intersection solved for x/y first and z from
+    // the map at that x/y.
     constexpr float kVerticalSpeed = 7.96f;
     constexpr float kGravity = 19.6f;
 
-    float const horizontalSpeed = bot->GetSpeed(MOVE_RUN);
-    float const flightTime = 2.0f * kVerticalSpeed / kGravity;
-    float const jumpDistance = horizontalSpeed * flightTime;
-    float const jumpHeight = (kVerticalSpeed * kVerticalSpeed) / (2.0f * kGravity);
+    // Horizontal takeoff speed is the bot's CURRENT speed. A running spline is the only real
+    // velocity source; a facing-only spline (turn in place) carries the run speed as its launch
+    // velocity without moving the bot, so it counts as standing still.
+    // The takeoff DIRECTION is always the bot's own facing, moving or not - not the spline
+    // direction and not anything derived from the master.
+    float horizontalSpeed = 0.0f;
+    if (bot->movespline && !bot->movespline->Finalized() && !bot->movespline->splineIsFacingOnly)
+        horizontalSpeed = bot->movespline->Velocity();
 
     float const angle = bot->GetOrientation();
-    float x = bot->GetPositionX() + std::cos(angle) * jumpDistance;
-    float y = bot->GetPositionY() + std::sin(angle) * jumpDistance;
-    float z = bot->GetPositionZ();
-    bot->UpdateAllowedPositionZ(x, y, z);
+    float const cosAngle = std::cos(angle);
+    float const sinAngle = std::sin(angle);
+    float const startX = bot->GetPositionX();
+    float const startY = bot->GetPositionY();
+    float const startZ = bot->GetPositionZ();
 
-    // Do not jump off a descending slope: the parabolic path would sink into the ground (the client
-    // does not collide along the jump) and the landing spot would appear to float.
-    if (z <= INVALID_HEIGHT || bot->GetPositionZ() - z > 1.0f)
+    // Low ceiling: the world-space apex is always startZ + v0^2/2g (1.62 y); require clear line of
+    // sight above the head (old report: jumping indoors popped the bot through the ceiling).
+    if (!bot->IsWithinLOS(startX, startY, startZ + 2.2f))
         return false;
 
-    // Low ceiling: the 1.62y apex would clip the floor above (old report: jumping indoors popped the
-    // bot through the ceiling). Require clear line of sight 2.2y above the head.
-    if (!bot->IsWithinLOS(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + 2.2f))
+    // Integrate the arc and find the first time it reaches the terrain. The x/y sample uses the
+    // takeoff speed and facing; z(t) = startZ + v0*t - g*t^2/2. A step roughly every 25 ms keeps
+    // the ground crossing accurate to a few centimetres; the crossing is then bisected.
+    constexpr float kStepSeconds = 0.025f;
+    constexpr float kMaxFlightSeconds = 3.0f;
+
+    float flightTime = -1.0f;
+    float landX = startX;
+    float landY = startY;
+    float prevT = 0.0f;
+    for (float t = kStepSeconds; t <= kMaxFlightSeconds + 0.0001f; t += kStepSeconds)
+    {
+        float const arcZ = startZ + kVerticalSpeed * t - 0.5f * kGravity * t * t;
+        float const x = startX + cosAngle * horizontalSpeed * t;
+        float const y = startY + sinAngle * horizontalSpeed * t;
+        float const groundZ = bot->GetMapHeight(x, y, arcZ);
+        if (groundZ <= INVALID_HEIGHT + 1.0f)
+        {
+            prevT = t;   // over a void (cliff edge); keep looking
+            continue;
+        }
+
+        if (arcZ <= groundZ)
+        {
+            float lo = prevT;
+            float hi = t;
+            for (int i = 0; i < 12; ++i)
+            {
+                float const mid = (lo + hi) * 0.5f;
+                float const midZ = startZ + kVerticalSpeed * mid - 0.5f * kGravity * mid * mid;
+                float const midX = startX + cosAngle * horizontalSpeed * mid;
+                float const midY = startY + sinAngle * horizontalSpeed * mid;
+                float const midGroundZ = bot->GetMapHeight(midX, midY, midZ);
+                if (midGroundZ > INVALID_HEIGHT + 1.0f && midZ <= midGroundZ)
+                    hi = mid;
+                else
+                    lo = mid;
+            }
+            flightTime = hi;
+            landX = startX + cosAngle * horizontalSpeed * flightTime;
+            landY = startY + sinAngle * horizontalSpeed * flightTime;
+            break;
+        }
+
+        prevT = t;
+    }
+
+    // No terrain within the arc (void / too steep a step) or the slope cuts the jump at once: stay
+    // on the ground instead of launching into nothing.
+    if (flightTime < 0.15f)
         return false;
 
-    // 12.x MoveJump derives the apex from duration^2, so pin min/max height to the measured 1.62y.
-    bot->GetMotionMaster()->MoveJump(/*id*/ 0, Position(x, y, z, bot->GetOrientation()),
-                                     horizontalSpeed, jumpHeight, jumpHeight);
+    float landZ = startZ + kVerticalSpeed * flightTime - 0.5f * kGravity * flightTime * flightTime;
+    float const groundZ = bot->GetMapHeight(landX, landY, landZ);
+    if (groundZ <= INVALID_HEIGHT + 1.0f)
+        return false;
+    landZ = groundZ;
+
+    // A standing jump still needs a tiny horizontal displacement: MoveJump rejects a zero speed. The
+    // 2 cm token keeps the full vertical arc and looks like a jump in place.
+    if (std::hypot(landX - startX, landY - startY) < 0.02f)
+    {
+        landX = startX + cosAngle * 0.02f;
+        landY = startY + sinAngle * 0.02f;
+        landZ = bot->GetMapHeight(landX, landY, landZ);
+        if (landZ <= INVALID_HEIGHT + 1.0f)
+            return false;
+    }
+
+    // Server spline must reproduce the same physical arc: same duration, and the parabolic amplitude
+    // relative to the start->landing chord is g*T^2/8, which is exactly what makes the world-space
+    // takeoff speed the 7.96 y/s the client integrates. Pinning min=max to that amplitude keeps
+    // MoveJump's own 8h/T^2 clamp from changing it.
+    float const amplitude = kGravity * flightTime * flightTime / 8.0f;
+    bot->GetMotionMaster()->MoveJump(/*id*/ 0, Position(landX, landY, landZ, angle),
+                                     Milliseconds(uint32(flightTime * 1000.0f)), amplitude, amplitude);
     return true;
 }

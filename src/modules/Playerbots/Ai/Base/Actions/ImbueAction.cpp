@@ -8,6 +8,23 @@
 #include "Event.h"
 #include "Playerbots.h"
 
+namespace
+{
+// Graccu's Mince Meat Fruitcake: the flat food aura; like real food and drink auras it marks the
+// bot as seated for recovery.
+constexpr uint32 SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE = 25990;
+
+// A bot that sat down to eat or drink must not be stood up for an unrelated weapon enchantment:
+// standing ends the recovery. The "often" apply stone / oil / poison triggers fired about every ten
+// seconds and stood the bot up mid-recovery, so the seat never held.
+bool IsSeatedForRecovery(Player* bot)
+{
+    return bot->IsSitState() &&
+           (bot->HasAura(SPELL_GRACCUS_MINCE_MEAT_FRUITCAKE) || bot->HasAuraType(SPELL_AURA_MOD_REGEN) ||
+            bot->HasAuraType(SPELL_AURA_MOD_POWER_REGEN));
+}
+} // namespace
+
 ImbueWithPoisonAction::ImbueWithPoisonAction(PlayerbotAI* botAI) : Action(botAI, "apply poison") {}
 
 bool ImbueWithPoisonAction::Execute(Event /*event*/)
@@ -18,9 +35,6 @@ bool ImbueWithPoisonAction::Execute(Event /*event*/)
     // remove stealth
     if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
         bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
-
-    if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
-        bot->SetStandState(UNIT_STAND_STATE_STAND);
 
     static const std::vector<uint32_t> prioritizedInstantPoisons = {
         INSTANT_POISON_VI, INSTANT_POISON_V, INSTANT_POISON_IV,
@@ -47,56 +61,41 @@ bool ImbueWithPoisonAction::Execute(Event /*event*/)
         if (instantPoison) break;
     }
 
-    // Mainhand
-    Item* poison = nullptr;
+    if (!deadlyPoison && !instantPoison)
+        return false;   // nothing to apply, never stand up for an empty search
+
+    // Pick the poison for each hand first; only stand up when something is actually applied.
+    Item* mainPoison = nullptr;
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
-    {
-        if (instantPoison && deadlyPoison)
-        {
-            poison = instantPoison;
-        }
-        else if (deadlyPoison)
-        {
-            poison = deadlyPoison;
-        }
-        else if (instantPoison)
-        {
-            poison = instantPoison;
-        }
+        mainPoison = (instantPoison && deadlyPoison) ? instantPoison : (deadlyPoison ? deadlyPoison : instantPoison);
 
-        if (poison)
-        {
-            botAI->ImbueItem(poison, EQUIPMENT_SLOT_MAINHAND);
-            botAI->SetNextCheckDelay(5);
-        }
-    }
-
-    // Offhand
-    poison = nullptr;
+    Item* offPoison = nullptr;
     weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
     if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
-    {
-        if (deadlyPoison && instantPoison)
-        {
-            poison = deadlyPoison;
-        }
-        else if (instantPoison)
-        {
-            poison = instantPoison;
-        }
-        else if (deadlyPoison)
-        {
-            poison = deadlyPoison;
-        }
+        offPoison = (deadlyPoison && instantPoison) ? deadlyPoison : (instantPoison ? instantPoison : deadlyPoison);
 
-        if (poison)
-        {
-            botAI->ImbueItem(poison, EQUIPMENT_SLOT_OFFHAND);
-            botAI->SetNextCheckDelay(5);
-        }
-    }
+    if (!mainPoison && !offPoison)
+        return false;   // weapons already enchanted (or no weapon), don't disturb the bot
 
+    if (IsSeatedForRecovery(bot) || botAI->IsInFoodRecovery())
+        return false;   // let the food / drink tick out first (the recovery hold counts even when
+                        // the aura visual is missing)
+
+    // A seated bot (resting with its master) must not be pulled to its feet by a cosmetic weapon
+    // enchant: the per-tick master-sit sync sat it back down immediately, so the group visibly
+    // bounced up/down. Defer the imbue until the bot is standing on its own.
+    if (bot->IsSitState())
+        return false;
+
+    if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    if (mainPoison)
+        botAI->ImbueItem(mainPoison, EQUIPMENT_SLOT_MAINHAND);
+    if (offPoison)
+        botAI->ImbueItem(offPoison, EQUIPMENT_SLOT_OFFHAND);
+    botAI->SetNextCheckDelay(5);
     return true;
 }
 
@@ -112,36 +111,36 @@ bool ImbueWithStoneAction::Execute(Event /*event*/)
     if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
         bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
 
-    // hp check
+    // Find the stones first, without touching the stand state: an empty search must not stand the
+    // bot up (the "often" trigger stood bots up every ~10 s with no stone at all).
+    Item* mainStone = nullptr;
+    Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
+        mainStone = botAI->FindStoneFor(weapon);
+
+    Item* offStone = nullptr;
+    weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
+        offStone = botAI->FindStoneFor(weapon);
+
+    if (!mainStone && !offStone)
+        return false;   // nothing to apply
+
+    if (IsSeatedForRecovery(bot) || botAI->IsInFoodRecovery())
+        return false;   // let the food / drink tick out first
+
+    // Defer a cosmetic weapon enchant while seated (see ImbueWithPoisonAction::Execute).
+    if (bot->IsSitState())
+        return false;
+
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
 
-    // Search and apply stone to weapons
-    // Mainhand ...
-    Item* stone = nullptr;
-    Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-    if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
-    {
-        stone = botAI->FindStoneFor(weapon);
-        if (stone)
-        {
-            botAI->ImbueItem(stone, EQUIPMENT_SLOT_MAINHAND);
-            botAI->SetNextCheckDelay(5);
-        }
-    }
-
-    //... and offhand
-    weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-    if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
-    {
-        stone = botAI->FindStoneFor(weapon);
-        if (stone)
-        {
-            botAI->ImbueItem(stone, EQUIPMENT_SLOT_OFFHAND);
-            botAI->SetNextCheckDelay(5);
-        }
-    }
-
+    if (mainStone)
+        botAI->ImbueItem(mainStone, EQUIPMENT_SLOT_MAINHAND);
+    if (offStone)
+        botAI->ImbueItem(offStone, EQUIPMENT_SLOT_OFFHAND);
+    botAI->SetNextCheckDelay(5);
     return true;
 }
 
@@ -157,23 +156,28 @@ bool ImbueWithOilAction::Execute(Event /*event*/)
     if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
         bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
 
-    // hp check
-    if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
-        bot->SetStandState(UNIT_STAND_STATE_STAND);
-
-    // Search and apply oil to weapons
+    // Find the oil first, without touching the stand state: an empty search must not stand the bot
+    // up (same report as the stone path above).
     Item* oil = nullptr;
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
-    {
         oil = botAI->FindOilFor(weapon);
-        if (oil)
-        {
-            botAI->ImbueItem(oil, EQUIPMENT_SLOT_MAINHAND);
-            botAI->SetNextCheckDelay(5);
-        }
-    }
 
+    if (!oil)
+        return false;   // nothing to apply
+
+    if (IsSeatedForRecovery(bot) || botAI->IsInFoodRecovery())
+        return false;   // let the food / drink tick out first
+
+    // Defer a cosmetic weapon enchant while seated (see ImbueWithPoisonAction::Execute).
+    if (bot->IsSitState())
+        return false;
+
+    if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    botAI->ImbueItem(oil, EQUIPMENT_SLOT_MAINHAND);
+    botAI->SetNextCheckDelay(5);
     return true;
 }
 

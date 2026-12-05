@@ -218,8 +218,15 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         float distance = bot->GetExactDist(x, y, z);
         if (distance > 0.01f)
         {
+            // Seated food/drink recovery owns the stand state: never stand the bot up for an
+            // autonomous move while the recovery hold is active (the hold releases it itself -
+            // full pool, combat, or the master walking off).
             if (bot->IsSitState())
+            {
+                if (botAI->IsInFoodRecovery())
+                    return false;
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
+            }
 
             // bot->CastStop();
 
@@ -246,7 +253,11 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         if (distance > 0.01f)
         {
             if (bot->IsSitState())
+            {
+                if (botAI->IsInFoodRecovery())
+                    return false;
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
+            }
 
             // bot->CastStop();
 
@@ -1196,10 +1207,24 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         return false;
     }
 
-    bot->HandleEmoteCommand(EMOTE_ONESHOT_NONE);
+    // Clear the emote STATE server-side instead of broadcasting HandleEmoteCommand(0).
+    // AC 3.3.5 uses emote id 0 as "stop emoting", but the 12.x client treats EVERY SMSG_EMOTE as
+    // an animation event: while following, this used to spray hundreds of SMSG_EMOTE(id=0)
+    // packets at observers (509 in one 5-minute session, 184 in the 13 s before a /sit). After
+    // that the observer client's animation state machine no longer applied stand-state changes
+    // (bots visibly stayed on their feet while the server had them SIT) until a real emote reset
+    // it - the owner's "force an emote and they recover" workaround. Clearing the field is what
+    // the core itself does for a real player who starts moving (MovementHandler: SetEmoteState).
+    if (bot->GetEmoteState() != 0)
+        bot->SetEmoteState(EMOTE_ONESHOT_NONE);
 
     if (bot->IsSitState())
+    {
+        // Seated food/drink recovery owns the stand state: hold active = keep the seat.
+        if (botAI->IsInFoodRecovery())
+            return false;
         bot->SetStandState(UNIT_STAND_STATE_STAND);
+    }
 
     bot->CastStop();
 
@@ -1212,6 +1237,13 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
             return false;
     }
+
+    // Never clear the motion master during a jump/fall: Clear() drops the jump generator and
+    // UNIT_STATE_JUMPING but leaves its parabolic spline running, so the unit keeps flying while
+    // the observer no longer sees FALLING and never receives the landing - the client animation
+    // state machine then ignores sit/stand until an emote resets it. Follow on the next tick.
+    if (bot->HasUnitState(UNIT_STATE_JUMPING) || bot->IsFalling())
+        return true;
 
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
         bot->GetMotionMaster()->Clear();
@@ -1241,7 +1273,13 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance)
     UpdateMovementState();
 
     if (!bot->IsStandState())
+    {
+        // Seated food/drink recovery owns the stand state: hold active = keep the seat (combat
+        // releases the hold before this can run through the engine; this guards boundary ticks).
+        if (botAI->IsInFoodRecovery())
+            return false;
         bot->SetStandState(UNIT_STAND_STATE_STAND);
+    }
 
     bot->CastStop();
 

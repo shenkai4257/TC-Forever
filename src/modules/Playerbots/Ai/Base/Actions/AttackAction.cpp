@@ -143,7 +143,14 @@ bool AttackAction::Attack(Unit* target, bool with_pet /*true*/)
         return false;
 
     Unit* oldTarget = context->GetValue<Unit*>("current target")->Get();
-    bool shouldMelee = bot->IsWithinMeleeRange(target) || PlayerbotAI::IsMelee(bot);
+    // The attack MODE is not a per-tick distance check. A melee spec keeps UNIT_STATE_MELEE_ATTACKING
+    // for the whole fight, including while it chases: that is what makes the client hold the combat
+    // stance instead of dropping back to the relaxed weapon-in-hand pose between swings and casts.
+    // Deciding by distance alone flipped the mode whenever the target stepped just out of reach, and
+    // every flip sends SMSG_ATTACKSTOP/ATTACKSTART, which the client renders as stance -> relaxed ->
+    // stance. Judge melee by spec (IsMelee(bot, true)): the loaded strategy set of a paladin carries
+    // support strategies tagged ranged, so IsMelee(bot) reported false on a melee paladin.
+    bool const shouldMelee = PlayerbotAI::IsMelee(bot, true) || bot->IsWithinMeleeRange(target);
 
     bool sameTarget = oldTarget == target && bot->GetVictim() == target;
     bool inCombat = botAI->GetState() == BOT_STATE_COMBAT;

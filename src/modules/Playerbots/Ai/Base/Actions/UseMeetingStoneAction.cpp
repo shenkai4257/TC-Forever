@@ -226,8 +226,8 @@ bool SummonAction::Teleport(Player* summoner, Player* player, bool preserveAuras
                 {
                     bot->ResurrectPlayer(1.0f, false);
                     bot->SpawnCorpseBones();
-                    botAI->TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                        "meeting_stone_revived", "I live, again!", {}));
+                    // The revive line and its TALK emote come from PlayerbotAI::DoNextAction's
+                    // dead -> alive branch, so every revive source announces the same thing once.
                     botAI->GetAiObjectContext()->GetValue<GuidVector>("prioritized targets")->Reset();
                 }
 
