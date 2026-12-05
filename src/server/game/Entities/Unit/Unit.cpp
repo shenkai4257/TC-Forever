@@ -643,6 +643,14 @@ void Unit::AtEndOfEncounter(EncounterType type)
     }, true);
 }
 
+namespace Movement
+{
+    // TEST BRANCH (test-move): implemented in MoveSplineInit.cpp.
+    void UpdateBotMoveBroadcast(Unit* unit, bool force = false);
+    void StopBotMoveBroadcast(Unit* unit);
+    void SendBotSpeedUpdate(Unit* unit, OpcodeServer opcode, float speed);
+}
+
 void Unit::UpdateSplineMovement(uint32 t_diff)
 {
     if (movespline->Finalized())
@@ -660,6 +668,16 @@ void Unit::UpdateSplineMovement(uint32 t_diff)
     }
 
     UpdateSplinePosition();
+
+    // TEST BRANCH (test-move): keep observers fed with player-style move updates while the bot
+    // spline runs, and send one final update when it ends.
+    if (IsPlayer())
+    {
+        if (arrived)
+            Movement::StopBotMoveBroadcast(this);
+        else
+            Movement::UpdateBotMoveBroadcast(this);
+    }
 }
 
 void Unit::UpdateSplinePosition()
@@ -709,8 +727,18 @@ void Unit::InterruptMovementBasedAuras()
 
 void Unit::DisableSpline()
 {
+    // TEST BRANCH (test-move): an interrupted spline never reaches the arrival path, so observers
+    // would keep the bot in the moving state; tell them it stopped. On a natural arrival
+    // UpdateSplineMovement() calls us before UpdateSplinePosition(), so sending here would use the
+    // previous tick's position - that stop is sent after the position sync instead, with the real
+    // landing point.
+    bool const wasRunning = !movespline->Finalized();
+
     m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FORWARD);
     movespline->_Interrupt();
+
+    if (wasRunning && IsPlayer())
+        Movement::StopBotMoveBroadcast(this);
 }
 
 void Unit::resetAttackTimer(WeaponAttackType type)
@@ -9570,18 +9598,29 @@ void Unit::SetSpeedRate(UnitMoveType mtype, float rate)
 
     if (Player* playerMover = Unit::ToPlayer(GetUnitBeingMoved())) // unit controlled by a player.
     {
-        // Send notification to self
-        WorldPackets::Movement::MoveSetSpeed selfpacket(moveTypeToOpcode[mtype][1]);
-        selfpacket.MoverGUID = GetGUID();
-        selfpacket.SequenceIndex = m_movementCounter++;
-        selfpacket.Speed = GetSpeed(mtype);
-        playerMover->GetSession()->SendPacket(selfpacket.Write());
+        WorldSession* session = playerMover->GetSession();
+        if (session && session->IsBot())
+        {
+            // TEST BRANCH (test-move): a bot never receives CMSG movement, so m_movementInfo.guid
+            // is empty and the stock MoveUpdateSpeed below went out with an empty guid - observers
+            // ignored the new speed and the mounted bot animated at the old rate (sliding legs).
+            Movement::SendBotSpeedUpdate(this, moveTypeToOpcode[mtype][2], GetSpeed(mtype));
+        }
+        else
+        {
+            // Send notification to self
+            WorldPackets::Movement::MoveSetSpeed selfpacket(moveTypeToOpcode[mtype][1]);
+            selfpacket.MoverGUID = GetGUID();
+            selfpacket.SequenceIndex = m_movementCounter++;
+            selfpacket.Speed = GetSpeed(mtype);
+            playerMover->GetSession()->SendPacket(selfpacket.Write());
 
-        // Send notification to other players
-        WorldPackets::Movement::MoveUpdateSpeed packet(moveTypeToOpcode[mtype][2]);
-        packet.Status = &m_movementInfo;
-        packet.Speed = GetSpeed(mtype);
-        playerMover->SendMessageToSet(packet.Write(), false);
+            // Send notification to other players
+            WorldPackets::Movement::MoveUpdateSpeed packet(moveTypeToOpcode[mtype][2]);
+            packet.Status = &m_movementInfo;
+            packet.Speed = GetSpeed(mtype);
+            playerMover->SendMessageToSet(packet.Write(), false);
+        }
     }
     else
     {

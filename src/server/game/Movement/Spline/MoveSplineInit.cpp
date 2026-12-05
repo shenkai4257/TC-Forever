@@ -19,12 +19,16 @@
 #include "Log.h"
 #include "Creature.h"
 #include "MoveSpline.h"
+#include "MovementInfo.h"
 #include "MovementPackets.h"
 #include "PathGenerator.h"
+#include "Player.h"
 #include "Timer.h"
 #include "Unit.h"
 #include "VehicleDefines.h"
+#include "WorldSession.h"
 #include <cmath>
+#include <mutex>
 
 namespace Movement
 {
@@ -64,6 +68,408 @@ namespace Movement
             double const left = 1.0 - double(elapsed) / double(chain.DurationMs);
             return uint32(double(chain.Points) * left);
         }
+
+        // Bots are broadcast to observers the way a real player's client broadcasts its own
+        // movement (SMSG_MOVE_UPDATE), instead of the NPC-oriented monster-move spline. The server
+        // keeps the spline and the position authority; only the observer-facing packet changes, so
+        // the client uses its player movement/animation path for bots. This is the adopted design
+        // (2026-12-05): the 12.x client renders creature splines and player movement differently,
+        // and the monster-move path kept fighting the client's spline merging/animation state.
+        // Native client cadence, measured from the master's own packets (2026-12-05):
+        //   CMSG_MOVE_HEARTBEAT            every ~517 ms while running straight
+        //   CMSG_MOVE_SET_FACING_HEARTBEAT every ~138 ms while turning
+        // plus event packets on start/stop/jump. Observers of a real player therefore receive
+        // position samples at 2 Hz with extra 7 Hz samples while the heading changes; using our own
+        // dense 10 Hz stream made bots look different from players ("floaty", dizzy to watch).
+        // Match the native split: a 500 ms heartbeat, an early update when the heading changed.
+        constexpr uint32 BOT_MOVE_UPDATE_INTERVAL_MS = 500;
+        constexpr float BOT_MOVE_TURN_UPDATE_RAD = 0.10f;
+        // Error bound for the observer client's own extrapolation: when the bot leaves the straight
+        // line the client is predicting (turns, path re-targets) by more than this, send an update
+        // early. At walking speed this rarely triggers, so it keeps the native sparse heartbeat;
+        // at mounted speed it samples the curve densely enough that the render does not cut the
+        // corner and snap back (the "lurching" seen on a fast bot).
+        constexpr float BOT_MOVE_DEVIATION_YD = 0.35f;
+        // Vertical error bound. The observer client has no collision for a remote unit: between two
+        // move updates it predicts the unit horizontally (zspeed 0 on the ground), so on a slope the
+        // rendered bot stays at the old height while the terrain rises and its feet sink into the
+        // hill until the next 500 ms heartbeat (reported as "running uphill the bot goes under the
+        // ground"; a real player's own client walks the terrain every frame). When the bot's z has
+        // moved this far from the last reported sample, send a correction early. The floor keeps a
+        // steep climb from turning into a per-tick packet storm; flat ground never triggers it, so
+        // the native cadence is unchanged there.
+        constexpr float BOT_MOVE_Z_DEVIATION_YD = 0.25f;
+        constexpr uint32 BOT_MOVE_Z_MIN_INTERVAL_MS = 100;
+        // A real client sends one jump packet and then only a heartbeat roughly every 0.5 s; the
+        // receiving client simulates the fall itself from the takeoff zspeed/fallTime. Feeding it
+        // 100 ms corrections restarts that simulation and the jump reads as a series of hitches,
+        // so airborne bots follow the native heartbeat cadence instead.
+        constexpr uint32 BOT_AIRBORNE_UPDATE_INTERVAL_MS = 500;
+
+        // These maps must NOT be thread_local: MapUpdater runs map updates on a worker thread pool,
+        // so the same bot can be updated by a different thread on the next tick. A per-thread
+        // timestamp meant the throttle almost never saw its own last send and broadcast at nearly
+        // every server tick (~100 Hz, measured 10-20 ms intervals in the 2026-12-05 packet log).
+        std::mutex s_botMoveStateMutex;
+        std::unordered_map<uint64, uint32> s_botMoveUpdateMs;
+        std::unordered_map<uint64, bool> s_botMoveWasMoving;
+        // Initial vertical speed of the bot's current parabolic jump, derived from the spline's
+        // actual amplitude (see Launch). Movement::gravity belongs to the server's spline math,
+        // not to the value the 1.60 client expects: it uses the amplitude, so 4*height/duration.
+        std::unordered_map<uint64, float> s_botJumpV0;
+        // Heading and position of the last broadcast, so a turn or a growing interpolation error
+        // can be sent immediately (native SET_FACING_HEARTBEAT / correction update).
+        std::unordered_map<uint64, float> s_botMoveLastOri;
+        std::unordered_map<uint64, Vector3> s_botMoveLastPos;
+        // TEMPORARY slope diagnostic: rate-limits the below-ground log to one line per bot / 3 s.
+        std::unordered_map<uint64, uint32> s_botSlopeLogMs;
+        // Set while a broadcast speed override (charge/knockback dash) is active; the advertised
+        // run speed is restored when the spline ends or is interrupted.
+        std::unordered_map<uint64, bool> s_botSpeedOverride;
+
+        float OrientationDelta(float a, float b)
+        {
+            constexpr float TwoPi = float(2.0 * M_PI);
+            float const d = std::fmod(std::abs(a - b), TwoPi);
+            return std::min(d, TwoPi - d);
+        }
+
+        Optional<float> GetBotJumpV0(uint64 key)
+        {
+            std::lock_guard lock(s_botMoveStateMutex);
+            auto it = s_botJumpV0.find(key);
+            return it != s_botJumpV0.end() ? Optional<float>(it->second) : Optional<float>();
+        }
+
+        bool IsBotPlayer(Unit const* unit)
+        {
+            if (!unit || !unit->IsPlayer())
+                return false;
+
+            WorldSession* session = unit->ToPlayer()->GetSession();
+            return session && session->IsBot();
+        }
+
+        // The player-style MoveUpdate takeover does not fit every movement:
+        //  - taxi flights: the client renders the flight-path spline itself (monster move is the
+        //    protocol real players get for taxis);
+        //  - units riding a transport: the packet needs the world position plus the transport
+        //    offset, which a transport-local spline position does not provide.
+        // Those keep the legacy monster-move broadcast.
+        bool IsBotMover(Unit const* unit)
+        {
+            return IsBotPlayer(unit) && !unit->HasUnitState(UNIT_STATE_IN_FLIGHT) && !unit->GetTransport();
+        }
+
+        MovementInfo BuildBotMovementInfo(Unit* unit, bool moving)
+        {
+            MovementInfo info;
+            info.guid = unit->GetGUID();
+
+            if (!unit->movespline->Finalized())
+            {
+                Location const loc = unit->movespline->ComputePosition();
+                info.pos.Relocate(loc.x, loc.y, loc.z, loc.orientation);
+            }
+            else
+                info.pos.Relocate(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetOrientation());
+
+            bool const jumping = moving && unit->HasUnitState(UNIT_STATE_JUMPING);
+            bool const falling = moving && (jumping || unit->movespline->isFalling());
+            float const elapsedMs = float(std::max(0, unit->movespline->timePassed()));
+            float const durationMs = float(std::max(0, unit->movespline->Duration()));
+
+            // Report the terrain height at the reported x/y instead of the value the navmesh spline
+            // interpolated. The receiver only extrapolates x/y between move updates and has no way to
+            // know the slope on its own: if the z anchor in the packet is under the client's terrain
+            // the bot is planted inside the hill on every update ("running uphill the bot goes under
+            // the ground"). The monster-move path did not show this because the client followed
+            // explicit path points there. So: x/y stay authoritative (spline), z is always derived
+            // from the map at that x/y - the same as AC's MoveTo(x, y, GetHeight(x, y)) form.
+            // GetMapHeight probes from the unit's own z, so a bridge or cave keeps the floor the bot
+            // stands on; the 2 yd bound keeps a multi-level step from snapping the packet to a floor
+            // far above/below.
+            //
+            // Water needs the same treatment but against the water plane: the server's swim path
+            // clamps the bot to the surface itself, while a real client swims its character about
+            // half a collision height UNDER that plane (measured at Lakeshire: the player's own
+            // packets sit 1.0-1.5 yd below the plane the bots were floating on). Without this the
+            // bot renders on top of the water instead of in it.
+            if (!falling)
+            {
+                float const z = info.pos.GetPositionZ();
+                uint32 const liquid = unit->GetLiquidStatus();
+                bool const inLiquid = (liquid & (LIQUID_MAP_WATER_WALK | LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0;
+                bool const waterWalking = unit->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
+
+                float newZ = z;
+                char const* source = "ground";
+                bool apply = false;
+                if (inLiquid && !waterWalking)
+                {
+                    float groundZ = 0.0f;
+                    float const waterOrGround = unit->GetMapWaterOrGroundLevel(
+                        info.pos.GetPositionX(), info.pos.GetPositionY(), z, &groundZ);
+                    if (waterOrGround > groundZ + 0.1f)
+                    {
+                        // Only pull down to the swim depth: a unit already deeper (diving, knockback)
+                        // keeps its z.
+                        newZ = std::max(waterOrGround - unit->GetCollisionHeight() * 0.5f, groundZ);
+                        source = "water";
+                        apply = newZ < z - 0.05f;
+                    }
+                    else if (groundZ > INVALID_HEIGHT + 1.0f && std::fabs(z - groundZ) <= 2.0f)
+                    {
+                        newZ = groundZ;   // no water at this x/y any more
+                        apply = std::fabs(newZ - z) > 0.05f;
+                    }
+                }
+                else
+                {
+                    float const groundZ = unit->GetMapHeight(
+                        info.pos.GetPositionX(), info.pos.GetPositionY(), z);
+                    if (groundZ > INVALID_HEIGHT + 1.0f && std::fabs(z - groundZ) <= 2.0f)
+                    {
+                        newZ = groundZ;
+                        apply = std::fabs(newZ - z) > 0.05f;
+                    }
+                }
+
+                if (apply && newZ > INVALID_HEIGHT + 1.0f)
+                {
+                    bool logIt = false;
+                    {
+                        uint64 const key = unit->GetGUID().GetCounter();
+                        uint32 const now = getMSTime();
+                        std::lock_guard lock(s_botMoveStateMutex);
+                        uint32& lastLog = s_botSlopeLogMs[key];
+                        if (now - lastLog >= 3000)
+                        {
+                            lastLog = now;
+                            logIt = true;
+                        }
+                    }
+                    if (logIt)
+                        TC_LOG_INFO("playerbots", "[slope] {} src={} z={:.2f} new={:.2f} dz={:+.2f} pos=({:.1f},{:.1f})",
+                            unit->ToPlayer()->GetName(), source, z, newZ, z - newZ,
+                            info.pos.GetPositionX(), info.pos.GetPositionY());
+
+                    info.pos.Relocate(info.pos.GetPositionX(), info.pos.GetPositionY(), newZ, info.pos.GetOrientation());
+                }
+            }
+
+            info.flags = unit->m_movementInfo.GetMovementFlags() & ~MOVEMENTFLAG_MASK_MOVING;
+            if (moving)
+                info.flags |= MOVEMENTFLAG_FORWARD;
+            // The 1.60 client marks grounded movement with TOUCHING_GROUND and clears it while
+            // airborne. The takeoff frame still counts as grounded (real CMSG_MOVE_JUMP carries
+            // both TOUCHING_GROUND and FALLING at fallTime 0); without the flag the observer client
+            // never sees a ground -> air transition and renders the whole jump as ground movement.
+            if (!falling || elapsedMs <= 0.0f)
+                info.flags |= MOVEMENTFLAG_TOUCHING_GROUND;
+            else
+                info.flags &= ~MOVEMENTFLAG_TOUCHING_GROUND;
+            info.time = getMSTime();
+            info.transport = unit->m_movementInfo.transport;
+
+            // TEST BRANCH (test-move): a server-driven jump/fall spline only tells the client the
+            // trajectory through monster-move spline flags. In a player-style MoveUpdate those flags
+            // do not exist, so without the fall state and the jump parameters the observer client
+            // renders the airborne bot with the running animation. Fill the same fields a real
+            // client sends for a jump: FALLING, fall time, vertical/horizontal speed and direction.
+            if (falling)
+            {
+                info.flags |= MOVEMENTFLAG_FALLING;
+
+                float const orientation = info.pos.GetOrientation();
+                info.jump.fallTime = uint32(elapsedMs);
+                info.jump.xyspeed = unit->movespline->Velocity();
+                // Field mapping taken from a real 1.60 client jump packet: sinAngle carries the
+                // X component (cos of the orientation) and cosAngle the Y component (sin).
+                info.jump.sinAngle = std::cos(orientation);
+                info.jump.cosAngle = std::sin(orientation);
+
+                if (jumping)
+                {
+                    // Real client jump packet (CMSG_MOVE_JUMP, captured 2026-12-05): zspeed is the
+                    // NEGATED takeoff speed (about -7.96) and stays constant for the whole flight;
+                    // fallTime is the elapsed time. The receiver integrates z(t) = -zspeed*t - g*t^2/2,
+                    // so sending the positive current speed made the bot sink instead of jump.
+                    Optional<float> const v0 = GetBotJumpV0(unit->GetGUID().GetCounter());
+                    info.jump.zspeed = -(v0 ? *v0 : Movement::gravity * durationMs / 2000.0f);
+                }
+                else
+                    // A plain fall spline starts with zero vertical speed; the client integrates
+                    // the fall from fallTime itself.
+                    info.jump.zspeed = 0.0f;
+            }
+            else if (!moving)
+            {
+                // Landing packet: the native CMSG_MOVE_FALL_LAND keeps fallTime (total flight) and
+                // the takeoff zspeed with FALLING cleared and TOUCHING_GROUND set, so observers can
+                // end the fall and play the landing animation.
+                if (Optional<float> const v0 = GetBotJumpV0(unit->GetGUID().GetCounter()))
+                {
+                    info.jump.fallTime = uint32(durationMs);
+                    info.jump.zspeed = -*v0;
+                }
+            }
+
+            return info;
+        }
+
+        void SendBotMoveUpdate(Unit* unit, bool moving)
+        {
+            uint64 const key = unit->GetGUID().GetCounter();
+
+            // One stop update is enough; an interrupted spline reaches both DisableSpline() and the
+            // arrival path in UpdateSplineMovement().
+            {
+                std::lock_guard lock(s_botMoveStateMutex);
+                bool& wasMoving = s_botMoveWasMoving[key];
+                if (!moving && !wasMoving)
+                    return;
+                wasMoving = moving;
+            }
+
+            MovementInfo info = BuildBotMovementInfo(unit, moving);
+
+            WorldPackets::Movement::MoveUpdate packet;
+            packet.Status = &info;
+            unit->SendMessageToSet(packet.Write(), unit->ToPlayer());
+
+            std::lock_guard lock(s_botMoveStateMutex);
+            s_botMoveUpdateMs[key] = getMSTime();
+            if (moving)
+            {
+                s_botMoveLastOri[key] = info.pos.GetOrientation();
+                s_botMoveLastPos[key] = Vector3(info.pos.GetPositionX(), info.pos.GetPositionY(), info.pos.GetPositionZ());
+            }
+            if (s_botMoveWasMoving.size() > 8192)
+            {
+                s_botMoveUpdateMs.clear();
+                s_botMoveWasMoving.clear();
+                s_botJumpV0.clear();
+                s_botMoveLastOri.clear();
+                s_botMoveLastPos.clear();
+                s_botSlopeLogMs.clear();
+                s_botSpeedOverride.clear();
+            }
+        }
+    }
+
+    void UpdateBotMoveBroadcast(Unit* unit, bool force)
+    {
+        if (!IsBotMover(unit) || unit->movespline->Finalized())
+            return;
+
+        bool const jumping = unit->HasUnitState(UNIT_STATE_JUMPING);
+
+        // A native client sends only the takeoff packet for an ordinary hop: the receiving client
+        // simulates the whole arc from the takeoff zspeed. Every correction in between restarts
+        // that simulation and reads as a hitch, so short parabolic jumps get no mid-air update at
+        // all - the takeoff packet (forced in Launch) and the landing packet are enough.
+        if (!force && jumping && unit->movespline->Duration() <= 1200)
+            return;
+
+        bool const airborne = jumping || unit->movespline->isFalling();
+        uint64 const key = unit->GetGUID().GetCounter();
+        uint32 const now = getMSTime();
+        uint32 const interval = airborne ? BOT_AIRBORNE_UPDATE_INTERVAL_MS : BOT_MOVE_UPDATE_INTERVAL_MS;
+
+        Location current;
+        if (!airborne)
+            current = unit->movespline->ComputePosition();
+
+        {
+            std::lock_guard lock(s_botMoveStateMutex);
+            auto it = s_botMoveUpdateMs.find(key);
+            // Starting to move: send at once, like CMSG_MOVE_START_FORWARD.
+            bool const starting = !s_botMoveWasMoving[key];
+            // Heading changed: send early, like CMSG_MOVE_SET_FACING_HEARTBEAT (~138 ms native).
+            bool turning = false;
+            // Position left the straight line the observer client extrapolates: send a correction.
+            bool deviating = false;
+            // Height left the last sample by more than the client's flat-ground prediction allows:
+            // on a slope the client would render the bot below (climb) or above (descent) the
+            // terrain until the next heartbeat.
+            bool climbing = false;
+            if (!airborne)
+            {
+                auto oit = s_botMoveLastOri.find(key);
+                if (oit != s_botMoveLastOri.end())
+                    turning = OrientationDelta(current.orientation, oit->second) >= BOT_MOVE_TURN_UPDATE_RAD;
+
+                auto pit = s_botMoveLastPos.find(key);
+                if (oit != s_botMoveLastOri.end() && pit != s_botMoveLastPos.end() && it != s_botMoveUpdateMs.end())
+                {
+                    float const dt = float(now - it->second) / 1000.0f;
+                    float const speed = unit->movespline->Velocity();
+                    float const px = pit->second.x + std::cos(oit->second) * speed * dt;
+                    float const py = pit->second.y + std::sin(oit->second) * speed * dt;
+                    float const dx = px - current.x;
+                    float const dy = py - current.y;
+                    deviating = (dx * dx + dy * dy) > BOT_MOVE_DEVIATION_YD * BOT_MOVE_DEVIATION_YD;
+
+                    climbing = now - it->second >= BOT_MOVE_Z_MIN_INTERVAL_MS &&
+                               std::fabs(current.z - pit->second.z) >= BOT_MOVE_Z_DEVIATION_YD;
+                }
+            }
+            if (!force && !starting && !turning && !deviating && !climbing && it != s_botMoveUpdateMs.end() && now - it->second < interval)
+                return;
+        }
+
+        // The height correction and its rate-limited [slope] line live in BuildBotMovementInfo so
+        // every packet (move, stop, speed) carries the same ground-derived z.
+
+        SendBotMoveUpdate(unit, true);
+    }
+
+    // Defined below; StopBotMoveBroadcast (and Launch) restore an advertised dash speed with it.
+    void SendBotSpeedUpdate(Unit* unit, OpcodeServer opcode, float speed);
+
+    void StopBotMoveBroadcast(Unit* unit)
+    {
+        if (!IsBotMover(unit))
+            return;
+
+        // A dash speed override (charge/knockback) advertised in Launch is restored here: the
+        // arrival path in Unit::UpdateSplineMovement and Unit::DisableSpline both land in this
+        // function, so interrupted dashes are covered as well.
+        {
+            uint64 const key = unit->GetGUID().GetCounter();
+            bool restore = false;
+            {
+                std::lock_guard lock(s_botMoveStateMutex);
+                auto it = s_botSpeedOverride.find(key);
+                if (it != s_botSpeedOverride.end() && it->second)
+                {
+                    it->second = false;
+                    restore = true;
+                }
+            }
+            if (restore)
+                SendBotSpeedUpdate(unit, SMSG_MOVE_SET_RUN_SPEED, unit->GetSpeed(MOVE_RUN));
+        }
+
+        SendBotMoveUpdate(unit, false);
+    }
+
+    void SendBotSpeedUpdate(Unit* unit, OpcodeServer opcode, float speed)
+    {
+        if (!IsBotMover(unit))
+            return;
+
+        // Unit::SetSpeedRate's generic MoveUpdateSpeed uses &unit->m_movementInfo, whose guid is
+        // only filled from real CMSG movement packets. A bot never receives those, so the packet
+        // went out with an empty guid and observers ignored it: the mounted bot's client-side speed
+        // stayed at the old value and the mount animation played in slow motion (legs sliding).
+        MovementInfo info = BuildBotMovementInfo(unit, !unit->movespline->Finalized());
+
+        WorldPackets::Movement::MoveUpdateSpeed packet(opcode);
+        packet.Status = &info;
+        packet.Speed = speed;
+        unit->SendMessageToSet(packet.Write(), unit->ToPlayer());
     }
 
     // Transforms coordinates from global to transport offsets
@@ -274,6 +680,84 @@ namespace Movement
         unit->m_movementInfo.SetMovementFlags(moveFlags);
         move_spline.Initialize(args);
 
+        // TEST BRANCH (test-move): remember the parabolic takeoff speed for the MoveUpdate jump
+        // fields. MoveSpline::computeParabolicElevation uses a = 8h/T^2, so the parabolic part of the
+        // takeoff speed is 4h/T (the measured 1.60 client jump is 7.96 y/s). The spline also climbs
+        // along its path, so the WORLD-space vertical speed is 4h/T + (endZ - startZ)/T; recording
+        // only 4h/T made a sloped jump integrate to the takeoff height instead of the landing one
+        // (client floats down a hill, sinks up one).
+        if (IsBotMover(unit))
+        {
+            uint64 const jumpKey = unit->GetGUID().GetCounter();
+            std::lock_guard lock(s_botMoveStateMutex);
+            if (args.flags.Parabolic && args.parabolic_amplitude > 0.0f && move_spline.Duration() > 0)
+            {
+                float const durationSec = float(move_spline.Duration()) / 1000.0f;
+                float const startZ = unit->GetPositionZ();   // the spline starts where the unit is
+                float const endZ = move_spline.FinalDestination().z;
+                s_botJumpV0[jumpKey] = (4.0f * args.parabolic_amplitude + (endZ - startZ)) / durationSec;
+            }
+            else
+                s_botJumpV0.erase(jumpKey);
+        }
+
+        // TEST BRANCH (test-move): every bot movement starts with an explicit stand transition.
+        // The follow/formation generators can move a seated bot without going through the module's
+        // Follow() stand-up code (the generator is already running), which is what made observers
+        // see a sitting unit slide around; the server field stayed SIT and the client had no
+        // stand/sit transition to play. This is the single choke point for all bot movement.
+        if (IsBotMover(unit) && unit->IsSitState())
+            unit->SetStandState(UNIT_STAND_STATE_STAND);
+
+        // TEST BRANCH (test-move): a forced dash (charge, knockback, feign-run) runs far above the
+        // run speed observers know. SMSG_MOVE_UPDATE carries no speed - the client extrapolates the
+        // dash with the unit's advertised movement speed (~7 yd/s), falls behind instantly, and the
+        // deviation trigger then fired every server tick, each packet snapping the bot forward: the
+        // charge read as a stuttering teleport instead of one dash. Same fix as the mounted speed:
+        // advertise the spline velocity while it is active, restore the normal run speed when the
+        // spline ends (StopBotMoveBroadcast) or when the next launch is a normal-speed one.
+        if (IsBotMover(unit))
+        {
+            float const knownSpeed = unit->GetSpeed(MOVE_RUN);
+            bool const faster = args.velocity > knownSpeed * 1.05f + 0.1f;
+            bool sendOverride = false;
+            bool restoreOverride = false;
+            {
+                uint64 const key = unit->GetGUID().GetCounter();
+                std::lock_guard lock(s_botMoveStateMutex);
+                bool& override = s_botSpeedOverride[key];
+                if (faster && !override)
+                {
+                    override = true;
+                    sendOverride = true;
+                }
+                else if (!faster && override)
+                {
+                    override = false;
+                    restoreOverride = true;
+                }
+            }
+            if (sendOverride)
+                SendBotSpeedUpdate(unit, SMSG_MOVE_SET_RUN_SPEED, args.velocity);
+            else if (restoreOverride)
+                SendBotSpeedUpdate(unit, SMSG_MOVE_SET_RUN_SPEED, knownSpeed);
+        }
+
+        // TEST BRANCH (test-move): send the first player-style move update instead of the NPC
+        // monster-move spline for bots; the per-tick broadcast continues from Unit::UpdateSplineMovement.
+        // Throttled as well: some generators relaunch a spline every server tick (10 ms), and an
+        // unthrottled send here produced ~100 updates/s per bot in the packet log.
+        if (IsBotMover(unit))
+        {
+            // A jump/fall must never wait for the 100 ms throttle: observers need the takeoff
+            // update (FALLING + jump parameters) in the same instant the spline starts. If that
+            // first packet is late they keep extrapolating the previous ground movement, which is
+            // what the client renders as a ghost/afterimage.
+            bool const jumpTakeoff = unit->HasUnitState(UNIT_STATE_JUMPING) || move_spline.isFalling();
+            UpdateBotMoveBroadcast(unit, jumpTakeoff);
+            return move_spline.Duration();
+        }
+
         WorldPackets::Movement::MonsterMove packet;
         packet.MoverGUID = unit->GetGUID();
         packet.Pos = Position(real_position.x, real_position.y, real_position.z, real_position.orientation);
@@ -334,6 +818,13 @@ namespace Movement
         unit->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FORWARD);
         move_spline.onTransport = transport;
         move_spline.Initialize(args);
+
+        // TEST BRANCH (test-move): a bot's stop is a player-style move update with no moving flags.
+        if (IsBotMover(unit))
+        {
+            SendBotMoveUpdate(unit, false);
+            return;
+        }
 
         WorldPackets::Movement::MonsterMove packet;
         packet.MoverGUID = unit->GetGUID();
