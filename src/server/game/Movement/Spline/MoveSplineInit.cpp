@@ -32,6 +32,10 @@
 
 namespace Movement
 {
+    // Defined in this file (Movement scope): advertises / restores the dash run speed for bot
+    // movers. Declared here because the anonymous-namespace stop path below restores through it.
+    void SendBotSpeedUpdate(Unit* unit, OpcodeServer opcode, float speed);
+
     namespace
     {
         // A unit whose movement the client has to merge with its own (a bot, or a pet / guardian of a player): these get plain, short,
@@ -123,9 +127,6 @@ namespace Movement
         std::unordered_map<uint64, Vector3> s_botMoveLastPos;
         // TEMPORARY slope diagnostic: rate-limits the below-ground log to one line per bot / 3 s.
         std::unordered_map<uint64, uint32> s_botSlopeLogMs;
-        // Set while a broadcast speed override (charge/knockback dash) is active; the advertised
-        // run speed is restored when the spline ends or is interrupted.
-        std::unordered_map<uint64, bool> s_botSpeedOverride;
 
         float OrientationDelta(float a, float b)
         {
@@ -353,7 +354,6 @@ namespace Movement
                 s_botMoveLastOri.clear();
                 s_botMoveLastPos.clear();
                 s_botSlopeLogMs.clear();
-                s_botSpeedOverride.clear();
             }
         }
     }
@@ -361,6 +361,11 @@ namespace Movement
     void UpdateBotMoveBroadcast(Unit* unit, bool force)
     {
         if (!IsBotMover(unit) || unit->movespline->Finalized())
+            return;
+
+        // A dash (charge/knockback) broadcasts its full spline natively (see Launch): MoveUpdate
+        // heartbeats in between would only fight the client-side spline playback.
+        if (unit->movespline->Velocity() > unit->GetSpeed(MOVE_RUN) * 1.05f + 0.1f)
             return;
 
         bool const jumping = unit->HasUnitState(UNIT_STATE_JUMPING);
@@ -425,33 +430,13 @@ namespace Movement
         SendBotMoveUpdate(unit, true);
     }
 
-    // Defined below; StopBotMoveBroadcast (and Launch) restore an advertised dash speed with it.
-    void SendBotSpeedUpdate(Unit* unit, OpcodeServer opcode, float speed);
-
     void StopBotMoveBroadcast(Unit* unit)
     {
         if (!IsBotMover(unit))
             return;
 
-        // A dash speed override (charge/knockback) advertised in Launch is restored here: the
-        // arrival path in Unit::UpdateSplineMovement and Unit::DisableSpline both land in this
-        // function, so interrupted dashes are covered as well.
-        {
-            uint64 const key = unit->GetGUID().GetCounter();
-            bool restore = false;
-            {
-                std::lock_guard lock(s_botMoveStateMutex);
-                auto it = s_botSpeedOverride.find(key);
-                if (it != s_botSpeedOverride.end() && it->second)
-                {
-                    it->second = false;
-                    restore = true;
-                }
-            }
-            if (restore)
-                SendBotSpeedUpdate(unit, SMSG_MOVE_SET_RUN_SPEED, unit->GetSpeed(MOVE_RUN));
-        }
-
+        // The dash speed override is restored inside SendBotMoveUpdate's stop path, which every
+        // interruption funnels through (arrival, DisableSpline, StopMoving's spline stop, death).
         SendBotMoveUpdate(unit, false);
     }
 
@@ -701,6 +686,20 @@ namespace Movement
                 s_botJumpV0.erase(jumpKey);
         }
 
+        // TEST BRANCH (test-move): forced dashes (charge, knockback) run far above the run speed
+        // observers know. Captured a real 1.60 client charging (2026-12-05, "暗之夜"): the caster's
+        // own client simulates the whole dash and sends ONE CMSG_MOVE_SPLINE_DONE with the landing
+        // spot; observers get the NATIVE spline broadcast the server generates for any forced
+        // movement - full path, no interpolation gap, no speed fudging. So dashes keep the native
+        // MonsterMove path below instead of the sparse MoveUpdate stream: byte-identical to what
+        // observers already render for a real player's server-forced charge, and there is no
+        // advertised-speed state to leak on death mid-dash (a real stuck-speed bug we hit).
+        bool const dashSpline = IsBotMover(unit) &&
+                                args.velocity > unit->GetSpeed(MOVE_RUN) * 1.05f + 0.1f;
+        if (dashSpline)
+            TC_LOG_INFO("playerbots", "[dash] {} native spline speed={:.2f} (run {:.2f})",
+                unit->ToPlayer()->GetName(), args.velocity, unit->GetSpeed(MOVE_RUN));
+
         // TEST BRANCH (test-move): every bot movement starts with an explicit stand transition.
         // The follow/formation generators can move a seated bot without going through the module's
         // Follow() stand-up code (the generator is already running), which is what made observers
@@ -709,45 +708,11 @@ namespace Movement
         if (IsBotMover(unit) && unit->IsSitState())
             unit->SetStandState(UNIT_STAND_STATE_STAND);
 
-        // TEST BRANCH (test-move): a forced dash (charge, knockback, feign-run) runs far above the
-        // run speed observers know. SMSG_MOVE_UPDATE carries no speed - the client extrapolates the
-        // dash with the unit's advertised movement speed (~7 yd/s), falls behind instantly, and the
-        // deviation trigger then fired every server tick, each packet snapping the bot forward: the
-        // charge read as a stuttering teleport instead of one dash. Same fix as the mounted speed:
-        // advertise the spline velocity while it is active, restore the normal run speed when the
-        // spline ends (StopBotMoveBroadcast) or when the next launch is a normal-speed one.
-        if (IsBotMover(unit))
-        {
-            float const knownSpeed = unit->GetSpeed(MOVE_RUN);
-            bool const faster = args.velocity > knownSpeed * 1.05f + 0.1f;
-            bool sendOverride = false;
-            bool restoreOverride = false;
-            {
-                uint64 const key = unit->GetGUID().GetCounter();
-                std::lock_guard lock(s_botMoveStateMutex);
-                bool& override = s_botSpeedOverride[key];
-                if (faster && !override)
-                {
-                    override = true;
-                    sendOverride = true;
-                }
-                else if (!faster && override)
-                {
-                    override = false;
-                    restoreOverride = true;
-                }
-            }
-            if (sendOverride)
-                SendBotSpeedUpdate(unit, SMSG_MOVE_SET_RUN_SPEED, args.velocity);
-            else if (restoreOverride)
-                SendBotSpeedUpdate(unit, SMSG_MOVE_SET_RUN_SPEED, knownSpeed);
-        }
-
         // TEST BRANCH (test-move): send the first player-style move update instead of the NPC
         // monster-move spline for bots; the per-tick broadcast continues from Unit::UpdateSplineMovement.
         // Throttled as well: some generators relaunch a spline every server tick (10 ms), and an
         // unthrottled send here produced ~100 updates/s per bot in the packet log.
-        if (IsBotMover(unit))
+        if (IsBotMover(unit) && !dashSpline)
         {
             // A jump/fall must never wait for the 100 ms throttle: observers need the takeoff
             // update (FALLING + jump parameters) in the same instant the spline starts. If that
