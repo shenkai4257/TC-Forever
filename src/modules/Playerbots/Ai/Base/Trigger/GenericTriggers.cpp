@@ -132,6 +132,13 @@ bool BuffTrigger::IsActive()
         return false;
 
     Aura* aura = botAI->GetAura(spell, target, checkIsOwner, checkDuration);
+    if (!aura && ai::buff::BlockedByStrongerGroupAura(botAI, target, spell))
+    {
+        // A stronger same-stat aura (camp benefit, elixir, scroll) displaced our class buff:
+        // re-casting the weaker buff over it starts a displacement war with whatever reapplies
+        // the stronger aura (camp tick, elixir refresh). Hold fire until it expires.
+        return false;
+    }
     return ai::buff::BuffBelowRefreshTarget(botAI, aura, beforeDuration);
 }
 

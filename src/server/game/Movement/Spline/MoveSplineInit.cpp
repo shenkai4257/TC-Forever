@@ -699,7 +699,13 @@ namespace Movement
             bool const mergeFits = (queued + newPoints + 2u) <= MAX_MERGED_CHAIN_POINTS;
             bool const splineRunning = !move_spline.Finalized();
 
-            if ((splineRunning || queued) && !mergeFits)
+            // A running DASH is exempt from the merge-chain stop: the dash drains its own chain in
+            // about a second at charge speed, and the stop packet carries the launch position -
+            // sent mid-dash it yanked the bot back to the start (the BRS charge flash-back).
+            bool const dashRunning = splineRunning &&
+                move_spline.Velocity() > unit->GetSpeed(MOVE_RUN) * 1.05f + 0.1f;
+
+            if ((splineRunning || queued) && !mergeFits && !dashRunning)
             {
                 MoveSplineInit(unit).Stop(true);
                 chain = MergeChainState{};
@@ -726,7 +732,18 @@ namespace Movement
                 float const columnGround = unit->GetMapHeight(pt.x, pt.y, pt.z);
                 if (columnGround <= INVALID_HEIGHT + 1.0f)
                     continue;
-                float const waterZ = unit->GetMapWaterOrGroundLevel(pt.x, pt.y, pt.z, nullptr);
+
+                // Water only: magma (Blackrock lava) shares the liquid stack, and sinking a charge
+                // or walk path onto the lava surface is exactly what must never happen here.
+                LiquidData liquidData;
+                if (unit->GetMap()->GetLiquidStatus(unit->GetPhaseShift(), pt.x, pt.y, pt.z,
+                        Optional<map_liquidHeaderTypeFlags>(), &liquidData,
+                        unit->GetCollisionHeight()) == LIQUID_MAP_NO_WATER)
+                    continue;
+                if (liquidData.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma))
+                    continue;
+
+                float const waterZ = liquidData.level;
                 if (waterZ > INVALID_HEIGHT + 1.0f && waterZ > columnGround + 0.1f &&
                     waterZ - columnGround > unit->GetCollisionHeight() * 0.95f &&
                     pt.z > waterZ - swimDepth + 0.05f)

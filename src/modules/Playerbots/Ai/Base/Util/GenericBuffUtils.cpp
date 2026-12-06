@@ -13,6 +13,7 @@
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "SpellAuras.h"
+#include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "Value.h"
@@ -54,6 +55,54 @@ namespace ai::buff
 
         return botAI->forceRebuff.BuffBelowRefreshTarget(
             aura->GetDuration(), aura->GetMaxDuration(), baseBeforeDuration);
+    }
+
+    // True when a same-stat aura on the target is at least as strong as what this bot would cast:
+    // camp benefits (Faction Banner / Enchanted Lute), elixirs and scrolls share the stat spell
+    // groups with the class buffs, and re-casting the class buff over a stronger one starts a
+    // displacement war with whatever reapplies the stronger aura (camp tick, elixir refresh).
+    bool BlockedByStrongerGroupAura(PlayerbotAI* botAI, Unit* target, std::string const& spell)
+    {
+        if (!target)
+            return false;
+
+        uint32 spellId = botAI->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get();
+        SpellInfo const* proto = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+        if (!proto)
+            return false;
+
+        for (SpellEffectInfo const& effect : proto->GetEffects())
+        {
+            if (!effect.IsAura())
+                continue;
+
+            AuraType auraType = effect.ApplyAuraName;
+            if (auraType != SPELL_AURA_MOD_STAT && auraType != SPELL_AURA_MOD_RESISTANCE &&
+                auraType != SPELL_AURA_MOD_ATTACK_POWER && auraType != SPELL_AURA_MOD_HEALING_DONE &&
+                auraType != SPELL_AURA_MOD_DAMAGE_DONE)
+                continue;
+
+            int32 const ourAmount = effect.CalcBaseValue(nullptr, target, 0, -1);
+            int32 const ourStat = effect.MiscValue;
+
+            for (uint32 auraTypeIter = SPELL_AURA_BIND_SIGHT; auraTypeIter < TOTAL_AURAS; auraTypeIter++)
+            {
+                Unit::AuraEffectList const& auras = target->GetAuraEffectsByType((AuraType)auraTypeIter);
+                for (AuraEffect const* existing : auras)
+                {
+                    if (!existing || existing->GetSpellInfo()->Id == proto->Id)
+                        continue;
+                    if (existing->GetAuraType() != auraType)
+                        continue;
+                    if (existing->GetMiscValue() != ourStat)
+                        continue;
+
+                    if (std::abs(existing->GetAmount()) >= std::abs(ourAmount))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     static bool HasEnoughSameMapMissingPlayersForGroupVariant(

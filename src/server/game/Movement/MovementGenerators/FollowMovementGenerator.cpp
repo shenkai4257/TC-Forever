@@ -229,6 +229,14 @@ bool FollowMovementGenerator::Update(Unit* owner, uint32 diff)
     if (!target || !target->IsInWorld())
         return false;
 
+    // A bot in melee combat with its own victim must hold its ground, not walk back to the
+    // master: after a warrior charge lands (the EFFECT motion completes), this generator
+    // resumes and yanked the bot off the charged mob back to the master's side, then the
+    // combat AI walked it down again - the visible charge/return alternation.
+    if (owner->IsInCombat() && owner->GetVictim() &&
+        owner->IsWithinMeleeRange(owner->GetVictim()) && owner->IsWithinDistInMap(target, 60.0f))
+        return true;
+
     if (_duration)
     {
         _duration->Update(diff);

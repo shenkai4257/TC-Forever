@@ -29,6 +29,11 @@ bool IsGroupEligibleForBuffMode(Group const* group, AutoPartyBuffMode mode);
 // out-of-combat force-rebuff, below baseBeforeDuration ms remaining otherwise.
 bool BuffBelowRefreshTarget(PlayerbotAI* botAI, Aura* aura, uint32 baseBeforeDuration);
 
+// True when the target already holds a same-stat aura at least as strong as what this bot would
+// cast (camp benefit, elixir, scroll): recasting the weaker class buff over it starts a
+// displacement war with whatever reapplies the stronger aura.
+bool BlockedByStrongerGroupAura(PlayerbotAI* botAI, Unit* target, std::string const& spell);
+
 bool IsGroupVariantEnabled(Player* bot, std::string const& name);
 
 std::string MakeAuraQualifierForBuff(std::string const& name);
