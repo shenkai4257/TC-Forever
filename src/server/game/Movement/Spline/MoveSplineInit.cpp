@@ -209,7 +209,13 @@ namespace Movement
                 float newZ = z;
                 char const* source = "ground";
                 bool apply = false;
-                if (inLiquid && !waterWalking)
+                // Gate on the SWIMMING movement flag as well as the liquid status: a unit whose
+                // server-side z rides exactly ON the water plane (the swim path clamps it there)
+                // reads as "not in water" by GetLiquidStatus, which leaked raw surface z to the
+                // viewer on those packets - the bot visibly popped above the water and sank back
+                // on the next update.
+                bool const swimming = unit->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
+                if ((inLiquid || swimming) && !waterWalking)
                 {
                     float groundZ = 0.0f;
                     float const waterOrGround = unit->GetMapWaterOrGroundLevel(
