@@ -85,6 +85,11 @@ public:
     void AddPlayerBot(ObjectGuid guid, uint32 masterAccountId);
     PlayerbotHolder* GetOnBotLoginHolder(uint32 masterAccountId) override;
 
+    // Clear a logged-out player from the bots' master slot: console-owned bots are not in the
+    // random-bot pool, so RandomPlayerbotMgr::OnPlayerLogout never sees them and their master
+    // Player* would dangle once the player object is deleted.
+    void OnMasterLogout(Player* player);
+
 protected:
     void OnBotLoginInternal(Player* const bot) override {}
 };

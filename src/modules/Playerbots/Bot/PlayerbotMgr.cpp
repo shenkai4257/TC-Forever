@@ -359,6 +359,20 @@ PlayerbotHolder* ConsoleBotHolder::GetOnBotLoginHolder(uint32 /*masterAccountId*
     return this;
 }
 
+void ConsoleBotHolder::OnMasterLogout(Player* player)
+{
+    if (!player)
+        return;
+
+    for (PlayerBotMap::const_iterator itr = GetPlayerBotsBegin(); itr != GetPlayerBotsEnd(); ++itr)
+    {
+        Player* const bot = itr->second;
+        PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+        if (botAI && player == botAI->GetMaster())
+            botAI->SetMaster(nullptr);
+    }
+}
+
 void PlayerbotHolder::UpdateSessions()
 {
     for (PlayerBotMap::const_iterator itr = GetPlayerBotsBegin(); itr != GetPlayerBotsEnd(); ++itr)

@@ -104,6 +104,11 @@ public:
 
         sRandomPlayerbotMgr.OnPlayerLogout(player);
 
+        // Console-owned bots keep their master as a raw Player*; the random-bot manager above only
+        // clears its own pool, so release the console holder's references here while the player
+        // object is still alive (otherwise the master pointer dangles once it is deleted).
+        ConsoleBotHolder::instance().OnMasterLogout(player);
+
         // Release the per-player module data while the player object is still alive. Both destructors
         // unregister by guid, and a bot already disposed by DisablePlayerBot is simply not found here.
         // This replaces the module's own MiscScript::OnDestructPlayer hook.
