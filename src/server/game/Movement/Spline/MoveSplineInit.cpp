@@ -199,6 +199,7 @@ namespace Movement
             // half a collision height UNDER that plane (measured at Lakeshire: the player's own
             // packets sit 1.0-1.5 yd below the plane the bots were floating on). Without this the
             // bot renders on top of the water instead of in it.
+            bool forceSwim = false;
             if (!falling)
             {
                 float const z = info.pos.GetPositionZ();
@@ -209,13 +210,16 @@ namespace Movement
                 float newZ = z;
                 char const* source = "ground";
                 bool apply = false;
-                // Gate on the SWIMMING movement flag as well as the liquid status: a unit whose
+                // The swim-depth anchor gates on the SWIMMING movement flag alone: a unit whose
                 // server-side z rides exactly ON the water plane (the swim path clamps it there)
                 // reads as "not in water" by GetLiquidStatus, which leaked raw surface z to the
-                // viewer on those packets - the bot visibly popped above the water and sank back
-                // on the next update.
+                // viewer - the bot visibly popped above the water and sank back on the next
+                // update. A unit WITHOUT the flag is wading on the bottom: lifting its broadcast
+                // to the mid-water swim depth made it flip between walking-in-water and floating
+                // mid-water with every path recalculation, so grounded units keep the ground
+                // anchor regardless of the liquid status.
                 bool const swimming = unit->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-                if ((inLiquid || swimming) && !waterWalking)
+                if (swimming && !waterWalking)
                 {
                     float groundZ = 0.0f;
                     float const waterOrGround = unit->GetMapWaterOrGroundLevel(
@@ -223,8 +227,8 @@ namespace Movement
                     if (waterOrGround > groundZ + 0.1f)
                     {
                         // Only pull down to the swim depth: a unit already deeper (diving, knockback)
-                        // keeps its z.
-                        newZ = std::max(waterOrGround - unit->GetCollisionHeight() * 0.5f, groundZ);
+                        // keeps its z; the ground clamp keeps a shallow-water swimmer on the floor.
+                        newZ = std::max(waterOrGround - unit->GetCollisionHeight() * 0.72f, groundZ);
                         source = "water";
                         apply = newZ < z - 0.05f;
                     }
@@ -234,14 +238,35 @@ namespace Movement
                         apply = std::fabs(newZ - z) > 0.05f;
                     }
                 }
-                else
+                else if (!waterWalking)
                 {
                     float const groundZ = unit->GetMapHeight(
                         info.pos.GetPositionX(), info.pos.GetPositionY(), z);
                     if (groundZ > INVALID_HEIGHT + 1.0f && std::fabs(z - groundZ) <= 2.0f)
                     {
-                        newZ = groundZ;
-                        apply = std::fabs(newZ - z) > 0.05f;
+                        // Vanilla clients force the swim state once the water is deeper than the
+                        // model can wade (a human male walked at 1.92 yd submersion - 0.95x his
+                        // collision height - and the swim flag appeared past that). The bot's
+                        // ground spline happily walks the lake floor far below that line, which
+                        // renders as running along the bottom then swimming in bursts. Past the
+                        // wading depth broadcast the swim state: surface-float depth plus the
+                        // SWIMMING flag, regardless of the grounded server state.
+                        float const floorZ = groundZ;
+                        float const waterZ = unit->GetMapWaterOrGroundLevel(
+                            info.pos.GetPositionX(), info.pos.GetPositionY(), z, nullptr);
+                        if (waterZ > INVALID_HEIGHT + 1.0f && waterZ > floorZ + 0.1f &&
+                            waterZ - floorZ > unit->GetCollisionHeight() * 0.95f)
+                        {
+                            newZ = std::max(waterZ - unit->GetCollisionHeight() * 0.72f, floorZ);
+                            source = "water-force";
+                            apply = true;
+                            forceSwim = true;
+                        }
+                        else
+                        {
+                            newZ = groundZ;
+                            apply = std::fabs(newZ - z) > 0.05f;
+                        }
                     }
                 }
 
@@ -268,9 +293,11 @@ namespace Movement
                 }
             }
 
-            info.flags = unit->m_movementInfo.GetMovementFlags() & ~MOVEMENTFLAG_MASK_MOVING;
-            if (moving)
-                info.flags |= MOVEMENTFLAG_FORWARD;
+                info.flags = unit->m_movementInfo.GetMovementFlags() & ~MOVEMENTFLAG_MASK_MOVING;
+                if (moving)
+                    info.flags |= MOVEMENTFLAG_FORWARD;
+                if (forceSwim)
+                    info.flags |= MOVEMENTFLAG_SWIMMING;
             // The 1.60 client marks grounded movement with TOUCHING_GROUND and clears it while
             // airborne. The takeoff frame still counts as grounded (real CMSG_MOVE_JUMP carries
             // both TOUCHING_GROUND and FALLING at fallTime 0); without the flag the observer client
@@ -680,6 +707,38 @@ namespace Movement
 
             if (s_mergeChain.size() > 8192)
                 s_mergeChain.clear();
+        }
+
+        // Water-column pass for bot movers: the pathfinder builds water travel along the mmaps
+        // liquid surface, and the generator's walk/swim decision then consults the liquid status
+        // at the unit's own z - which rides exactly ON that surface, so the decision flips between
+        // walk and swim on every repath (observers see the bot run upright on the water, then swim,
+        // then run again). Sink every path point that lies inside a deep water column to the swim
+        // depth and let the whole spline swim: the unit's server-side z stays below the surface,
+        // the liquid checks stabilize, and the broadcast flag stops flapping. Points over land and
+        // genuinely shallow water (above the wading depth) keep their z.
+        if (IsBotMover(unit) && !unit->IsFalling())
+        {
+            float const swimDepth = unit->GetCollisionHeight() * 0.72f;
+            bool anyWater = false;
+            for (Vector3& pt : args.path)
+            {
+                float const columnGround = unit->GetMapHeight(pt.x, pt.y, pt.z);
+                if (columnGround <= INVALID_HEIGHT + 1.0f)
+                    continue;
+                float const waterZ = unit->GetMapWaterOrGroundLevel(pt.x, pt.y, pt.z, nullptr);
+                if (waterZ > INVALID_HEIGHT + 1.0f && waterZ > columnGround + 0.1f &&
+                    waterZ - columnGround > unit->GetCollisionHeight() * 0.95f &&
+                    pt.z > waterZ - swimDepth + 0.05f)
+                {
+                    // Sink only points riding above the swim depth (the liquid-surface clamp);
+                    // points already at/below it are an intentional dive and keep their depth.
+                    pt.z = std::max(waterZ - swimDepth, columnGround);
+                    anyWater = true;
+                }
+            }
+            if (anyWater)
+                args.flags.CanSwim = true;
         }
 
         unit->m_movementInfo.SetMovementFlags(moveFlags);

@@ -1854,6 +1854,20 @@ void PlayerbotAI::DoNextAction(bool min)
     // The master sit/stand sync moved to SyncMasterStandState(), called from UpdateAI every tick:
     // gating it on DoNextAction meant a pending AI check delay (up to 10 s) hid a short /sit.
 
+    // A stale SPELL_AURA_MOUNTED aura survives the DB round-trip on login: the aura save filter
+    // does not exclude mounts, but the bot-side restore applies only the aura - the UNIT_FLAG_MOUNT
+    // state never comes back, and the stale aura then blocks every re-mount. Re-cast the mount
+    // spell to restore the ride properly; if that fails the bot is left cleanly dismounted.
+    auto const& mountedEffects = bot->GetAuraEffectsByType(SPELL_AURA_MOUNTED);
+    if (!mountedEffects.empty() && !bot->IsMounted())
+    {
+        uint32 const mountSpellId = mountedEffects.front()->GetId();
+        bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+        bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED);
+        bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
+        bot->CastSpell(bot, mountSpellId, TRIGGERED_FULL_MASK);
+    }
+
     bool hasMountAura = bot->HasAuraType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED) ||
                         bot->HasAuraType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
     if (hasMountAura && !bot->IsMounted())
