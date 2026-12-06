@@ -24,6 +24,8 @@ Event ChatCommandTrigger::Check()
     if (!triggered)
         return Event();
 
+    // TEMP DIAG (console order channel): which chat trigger actually fired.
+    TC_LOG_INFO("playerbots", "[chatcmd] {} trigger '{}' param '{}'", bot->GetName(), getName(), param);
     return Event(getName(), param, owner);
 }
 

@@ -96,8 +96,21 @@ public:
     uint32 GetMasterAccountId() const { return masterAccountId; }
 };
 
+namespace
+{
+// Guids being logged in through ConsoleBotHolder. The login callback has no other way to tell a
+// console-owned login from a random-bot login (both carry masterAccountId 0), so it erases the marker
+// here and routes the OnBotLogin operation back to the console holder. Insert happens on the console
+// thread after AddPlayerBot enqueued its DB holder; erase happens on the world thread in the callback
+// (the callback cannot run before the insert because it is processed later by UpdatePendingLogins).
+std::unordered_set<ObjectGuid::LowType> s_consoleLoginGuids;
+}  // namespace
+
 void PlayerbotHolder::AddPlayerBot(ObjectGuid playerGuid, uint32 masterAccountId)
 {
+    // A stale console marker must not hijack the routing of this login.
+    s_consoleLoginGuids.erase(playerGuid.GetCounter());
+
     if (botLoading.find(playerGuid) != botLoading.end())
         return;
 
@@ -222,6 +235,12 @@ void PlayerbotHolder::AddPlayerBot(ObjectGuid playerGuid, uint32 masterAccountId
                     }
                 }
 
+                if (s_consoleLoginGuids.erase(holder.GetGuid().GetCounter()))
+                {
+                    ConsoleBotHolder::instance().HandlePlayerBotLoginCallback(holder, botSession);
+                    return;
+                }
+
                 RandomPlayerbotMgr::instance().HandlePlayerBotLoginCallback(holder, botSession);
             });
 }
@@ -311,10 +330,33 @@ void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder con
     }
 
     sRandomPlayerbotMgr.OnPlayerLogin(bot);
-    auto op = std::make_unique<OnBotLoginOperation>(bot->GetGUID(), masterAccountId);
+    auto op = std::make_unique<OnBotLoginOperation>(bot->GetGUID(), masterAccountId,
+                                                    GetOnBotLoginHolder(masterAccountId));
     PlayerbotWorldThreadProcessor::instance().QueueOperation(std::move(op));
 
     PlayerbotHolder::botLoading.erase(holder.GetGuid());
+}
+
+ConsoleBotHolder& ConsoleBotHolder::instance()
+{
+    // Never destroyed: the queued OnBotLogin operation holds a raw pointer to this holder.
+    static ConsoleBotHolder* instance = new ConsoleBotHolder();
+    return *instance;
+}
+
+void ConsoleBotHolder::AddPlayerBot(ObjectGuid playerGuid, uint32 masterAccountId)
+{
+    PlayerbotHolder::AddPlayerBot(playerGuid, masterAccountId);
+
+    // Only claim the login when the base call actually enqueued it: a bot that is already being
+    // logged in by the master's manager or the random-bot pool keeps that routing.
+    if (botLoading.find(playerGuid) != botLoading.end())
+        s_consoleLoginGuids.insert(playerGuid.GetCounter());
+}
+
+PlayerbotHolder* ConsoleBotHolder::GetOnBotLoginHolder(uint32 /*masterAccountId*/)
+{
+    return this;
 }
 
 void PlayerbotHolder::UpdateSessions()

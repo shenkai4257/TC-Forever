@@ -4,6 +4,7 @@
  * or (at your option) any later version.
  */
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "ChatCommandTags.h"
@@ -13,9 +14,11 @@
 #include "GuildTaskMgr.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "ObjectAccessor.h"
 #include "PerfMonitor.h"
 #include "PhasingHandler.h"
 #include "PlayerbotAI.h"
+#include "PlayerbotGuildMgr.h"
 #include "PlayerbotMgr.h"
 #include "RBAC.h"
 #include "Random.h"
@@ -25,6 +28,7 @@
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 using namespace Trinity::ChatCommands;
 
@@ -48,6 +52,9 @@ public:
 
         static ChatCommandTable playerbotsCommandTable = {
             {"bot", HandlePlayerbotCommand, rbac::RBAC_ROLE_PLAYER, Console::No},
+            {"addclass", HandleAddClassConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
+            {"unbot", HandleUnbotConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
+            {"moveto", HandleMoveToConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"exec", HandleExecCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"jump", HandleJumpCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"inspect", HandleInspectCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
@@ -98,6 +105,145 @@ public:
         Player* from = handler->GetSession() ? handler->GetSession()->GetPlayer() : botAI->GetBot();
         botAI->HandleCommand(CHAT_MSG_WHISPER, std::string(command), from);
         handler->SendSysMessage(Trinity::StringFormat("{}: '{}' sent", target.GetName(), std::string(command)));
+        return true;
+    }
+
+    // Console/SOAP counterpart of the in-game `.playerbots bot addclass`: logs an AddClass-pool
+    // character in without a master. The bot joins ConsoleBotHolder, so no random-bot activity is
+    // scheduled for it — it stands still until ordered (`.playerbots exec <bot> <command>`) and is
+    // observable with `.playerbots inspect <bot> <query>`. The pool is filled at startup from
+    // accounts marked as AddClass (see RandomPlayerbotMgr::PrepareAddclassCache).
+    static bool HandleAddClassConsoleCommand(ChatHandler* handler, Tail args)
+    {
+        std::string input(args);
+        std::string classArg, teamArg;
+        std::istringstream stream(input);
+        stream >> classArg >> teamArg;
+
+        static std::unordered_map<std::string, uint8> const classIds = {
+            {"warrior", 1}, {"paladin", 2}, {"hunter", 3}, {"rogue", 4}, {"priest", 5},
+            {"shaman", 7}, {"mage", 8}, {"warlock", 9}, {"druid", 11}};
+
+        auto classItr = classIds.find(classArg);
+        if (classItr == classIds.end())
+        {
+            handler->SendSysMessage(
+                "Usage: .playerbots addclass <warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid> "
+                "[alliance|horde]");
+            return false;
+        }
+
+        uint8 const claz = classItr->second;
+
+        bool preferAlliance = true;
+        bool const teamGiven = !teamArg.empty();
+        if (teamGiven)
+        {
+            if (teamArg == "alliance" || teamArg == "a")
+                preferAlliance = true;
+            else if (teamArg == "horde" || teamArg == "h")
+                preferAlliance = false;
+            else
+            {
+                handler->SendSysMessage("addclass: unknown team (alliance|horde)");
+                return false;
+            }
+        }
+
+        auto pickFrom = [](std::unordered_set<ObjectGuid> const& pool) -> ObjectGuid
+        {
+            for (ObjectGuid const& guid : pool)
+            {
+                if (ObjectAccessor::FindConnectedPlayer(guid))
+                    continue;
+                uint32 guildId = sCharacterCache->GetCharacterGuildIdByGuid(guid);
+                if (guildId && PlayerbotGuildMgr::instance().IsRealGuild(guildId))
+                    continue;
+                return guid;
+            }
+            return ObjectGuid::Empty;
+        };
+
+        auto tryPool = [&](bool isAlliance) -> ObjectGuid
+        {
+            return pickFrom(sRandomPlayerbotMgr.addclassCache[RandomPlayerbotMgr::GetTeamClassIdx(isAlliance, claz)]);
+        };
+
+        ObjectGuid picked = preferAlliance ? tryPool(true) : tryPool(false);
+        if (picked.IsEmpty() && !teamGiven)
+            picked = tryPool(!preferAlliance);
+
+        if (picked.IsEmpty())
+        {
+            handler->SendSysMessage("addclass: no available characters in the AddClass pool");
+            return false;
+        }
+
+        std::string name;
+        sCharacterCache->GetCharacterNameByGuid(picked, name);
+
+        ConsoleBotHolder::instance().AddPlayerBot(picked, 0);
+        handler->SendSysMessage(Trinity::StringFormat(
+            "addclass: logging in {} ({}); verify with '.playerbots inspect {} state'",
+            name, classArg, name));
+        return true;
+    }
+
+    // Console/SOAP cleanup: log out a bot owned by the console holder.
+    static bool HandleUnbotConsoleCommand(ChatHandler* handler, PlayerIdentifier target)
+    {
+        Player* bot = target.GetConnectedPlayer();
+        if (!bot)
+        {
+            handler->SendSysMessage(Trinity::StringFormat("{} is not an online player", target.GetName()));
+            return false;
+        }
+
+        if (!ConsoleBotHolder::instance().GetPlayerBot(bot->GetGUID()))
+        {
+            handler->SendSysMessage(Trinity::StringFormat("{} is not a console-owned bot", target.GetName()));
+            return false;
+        }
+
+        ConsoleBotHolder::instance().LogoutPlayerBot(bot->GetGUID());
+        handler->SendSysMessage(Trinity::StringFormat("{}: logged out", target.GetName()));
+        return true;
+    }
+
+    // Console/SOAP: walk a bot to explicit world coordinates (no master needed). Uses the normal
+    // player-style spline and MoveUpdate broadcast, so observers see the same walk as any other move.
+    // Coordinates are on the bot's current map; z omitted -> map height probed from the bot's z.
+    static bool HandleMoveToConsoleCommand(ChatHandler* handler, PlayerIdentifier target, Tail args)
+    {
+        PlayerbotAI* botAI = GetOnlineBotAI(handler, target);
+        if (!botAI)
+            return false;
+
+        Player* bot = botAI->GetBot();
+
+        std::istringstream in{std::string(args)};
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!(in >> x >> y))
+        {
+            handler->SendSysMessage("Usage: .playerbots moveto <bot> <x> <y> [z] (bot's current map)");
+            return false;
+        }
+
+        bool const hasZ = static_cast<bool>(in >> z);
+        if (!hasZ)
+            z = bot->GetMapHeight(x, y, bot->GetPositionZ());
+
+        float const dist = bot->GetDistance2d(x, y);
+        if (dist > 200.0f)
+        {
+            handler->SendSysMessage(Trinity::StringFormat(
+                "moveto: target is {:.1f} yd away (limit 200); use a closer coordinate", dist));
+            return false;
+        }
+
+        bot->GetMotionMaster()->MovePoint(0, x, y, z);
+        handler->SendSysMessage(Trinity::StringFormat("{}: moving to ({:.1f}, {:.1f}, {:.1f}), {:.0f} yd",
+                                                      target.GetName(), x, y, z, dist));
         return true;
     }
 

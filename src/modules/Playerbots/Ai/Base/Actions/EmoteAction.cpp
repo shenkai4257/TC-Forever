@@ -659,6 +659,8 @@ bool EmoteActionBase::ReceiveEmote(Player* source, uint32 emote, bool verbal)
 
 bool EmoteAction::Execute(Event event)
 {
+    // TEMP DIAG (console order channel): execution start with the event parameter.
+    TC_LOG_INFO("playerbots", "[emote] {} execute param='{}'", bot->GetName(), event.getParam());
     WorldPacket p(event.getPacket());
     uint32 emote = 0;
 
@@ -798,11 +800,18 @@ bool EmoteAction::Execute(Event event)
 
 bool EmoteAction::isUseful()
 {
+    // TEMP DIAG (console order channel): isUseful gating of the emote action.
     if (!botAI->AllowActivity())
+    {
+        TC_LOG_INFO("playerbots", "[emote] {} blocked by AllowActivity", bot->GetName());
         return false;
+    }
 
     time_t lastEmote = AI_VALUE2(time_t, "last emote", qualifier);
-    return time(nullptr) >= lastEmote;
+    bool const useful = time(nullptr) >= lastEmote;
+    if (!useful)
+        TC_LOG_INFO("playerbots", "[emote] {} blocked by last-emote cooldown", bot->GetName());
+    return useful;
 }
 
 bool TalkAction::Execute(Event /*event*/)

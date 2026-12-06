@@ -777,6 +777,9 @@ void PlayerbotAI::HandleCommands()
             continue;
         }
 
+        // TEMP DIAG (console order channel): command consumption and trigger resolution.
+        TC_LOG_INFO("playerbots", "[cmd] {} '{}' owner={} level={}", bot->GetName(), command, owner->GetName(),
+                    uint32(it->GetRequiredLevel()));
         if (!helper.ParseChatCommand(command, owner) && it->GetType() == CHAT_MSG_WHISPER)
         {
             // ostringstream out; out << "Unknown command " << command;
@@ -3305,7 +3308,7 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, bool checkHasSpell,
     if (bot->GetSpellHistory()->HasCooldown(spellid))
     {
         if (!sPlayerbotAIConfig.LogInGroupOnly || (bot->GetGroup() && HasGameClientMaster()))
-            TC_LOG_DEBUG("playerbots", "Can cast spell failed. Spell not has cooldown. - target name: {}, spellid: {}, bot name: {}",
+            TC_LOG_DEBUG("playerbots", "Can cast spell failed. Spell is on cooldown. - target name: {}, spellid: {}, bot name: {}",
                 target->GetName(), spellid, bot->GetName());
 
         return false;

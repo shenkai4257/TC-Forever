@@ -375,8 +375,8 @@ private:
 class OnBotLoginOperation : public PlayerbotOperation
 {
 public:
-    OnBotLoginOperation(ObjectGuid botGuid, uint32 masterAccountId)
-        : m_botGuid(botGuid), m_masterAccountId(masterAccountId)
+    OnBotLoginOperation(ObjectGuid botGuid, uint32 masterAccountId, PlayerbotHolder* holder = nullptr)
+        : m_botGuid(botGuid), m_masterAccountId(masterAccountId), m_holder(holder)
     {
     }
 
@@ -387,13 +387,17 @@ public:
         if (!bot)
             return false;
 
-        PlayerbotHolder* holder = &RandomPlayerbotMgr::instance();
-        if (m_masterAccountId)
+        PlayerbotHolder* holder = m_holder;
+        if (!holder)
         {
-            WorldSession* masterSession = sWorld->FindSession(m_masterAccountId);
-            Player* masterPlayer = masterSession ? masterSession->GetPlayer() : nullptr;
-            if (masterPlayer)
-                holder = PlayerbotsMgr::instance().GetPlayerbotMgr(masterPlayer);
+            holder = &RandomPlayerbotMgr::instance();
+            if (m_masterAccountId)
+            {
+                WorldSession* masterSession = sWorld->FindSession(m_masterAccountId);
+                Player* masterPlayer = masterSession ? masterSession->GetPlayer() : nullptr;
+                if (masterPlayer)
+                    holder = PlayerbotsMgr::instance().GetPlayerbotMgr(masterPlayer);
+            }
         }
 
         if (!holder)
@@ -412,6 +416,7 @@ public:
 private:
     ObjectGuid m_botGuid;
     uint32 m_masterAccountId = 0;
+    PlayerbotHolder* m_holder = nullptr;  // explicit routing target (console-owned bots); stable lifetime
 };
 
 #endif

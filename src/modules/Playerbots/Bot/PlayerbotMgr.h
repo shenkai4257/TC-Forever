@@ -36,6 +36,10 @@ public:
     void AddPlayerBot(ObjectGuid guid, uint32 masterAccountId);
     bool IsAccountLinked(uint32 accountId, uint32 masterAccountId);
     void HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder const& holder, WorldSession* botSession);
+    // Holder that should register a bot whose login just completed. nullptr keeps the
+    // masterAccountId routing (master's manager, else the random-bot pool); ConsoleBotHolder
+    // returns itself so console-created bots never join the random-bot pool.
+    virtual PlayerbotHolder* GetOnBotLoginHolder(uint32 /*masterAccountId*/) { return nullptr; }
 
     void LogoutPlayerBot(ObjectGuid guid);
     void DisablePlayerBot(ObjectGuid guid);
@@ -68,6 +72,21 @@ protected:
     PlayerBotMap playerBots;
     static void AbandonPendingLogin(ObjectGuid guid);
     static std::unordered_map<ObjectGuid, PendingBotLogin> botLoading;
+};
+
+// Holds bots logged in without a master from the console/SOAP (`.playerbots addclass`). The base
+// UpdateAIInternal is a no-op and the bots never join the random-bot pool, so nothing schedules
+// wander/grind activity for them: they stand still until ordered (`.playerbots exec`) and stay
+// observable (`.playerbots inspect`).
+class ConsoleBotHolder : public PlayerbotHolder
+{
+public:
+    static ConsoleBotHolder& instance();
+    void AddPlayerBot(ObjectGuid guid, uint32 masterAccountId);
+    PlayerbotHolder* GetOnBotLoginHolder(uint32 masterAccountId) override;
+
+protected:
+    void OnBotLoginInternal(Player* const bot) override {}
 };
 
 class PlayerbotMgr : public PlayerbotHolder

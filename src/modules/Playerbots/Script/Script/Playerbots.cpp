@@ -341,6 +341,10 @@ public:
         }
 
         sRandomPlayerbotMgr.UpdateSessions();
+        // Console-owned bots need the same session upkeep: their headless session's async query
+        // callbacks and pending teleport acks are only processed here (nothing else drives them),
+        // and a pending teleport ack would otherwise leave IsBeingTeleported() stuck and freeze the AI.
+        ConsoleBotHolder::instance().UpdateSessions();
         PlayerbotWorldThreadProcessor::instance().Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
     }
