@@ -38,6 +38,12 @@ void GenericWarriorNonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& tr
     triggers.push_back(new TriggerNode(
         "fear sleep sap", { NextAction("berserker rage", ACTION_EMERGENCY + 1) }));
 
+    // Out-of-combat half of the combat stance monitor (see TankWarriorStrategy): keep Battle
+    // Stance up so the pull opener is ready and the stance survives death/revive. Low priority so
+    // follow/pull actions always win the tick; PullMultiplier already suppresses it during a pull.
+    triggers.push_back(
+        new TriggerNode("combat stance monitor", { NextAction("combat stance", ACTION_NORMAL + 2) }));
+
     // The charge opener must live on the NON-combat engine: ChargeTrigger only fires while the bot
     // is out of combat, and the combat engine never runs at that point (the prot combat strategy
     // wiring could therefore never charge - the tank walked into every pack). Fires when the bot

@@ -67,6 +67,7 @@ public:
         creators["shield bash on enemy healer"] = &WarriorTriggerFactoryInternal::shield_bash_on_enemy_healer;
         creators["battle stance"] = &WarriorTriggerFactoryInternal::battle_stance;
         creators["defensive stance"] = &WarriorTriggerFactoryInternal::defensive_stance;
+        creators["combat stance monitor"] = &WarriorTriggerFactoryInternal::combat_stance_monitor;
         creators["berserker stance"] = &WarriorTriggerFactoryInternal::berserker_stance;
         creators["shield block"] = &WarriorTriggerFactoryInternal::shield_block;
         creators["sunder armor"] = &WarriorTriggerFactoryInternal::sunder_armor;
@@ -98,6 +99,7 @@ public:
 private:
     static Trigger* shield_block(PlayerbotAI* botAI) { return new ShieldBlockTrigger(botAI); }
     static Trigger* defensive_stance(PlayerbotAI* botAI) { return new DefensiveStanceTrigger(botAI); }
+    static Trigger* combat_stance_monitor(PlayerbotAI* botAI) { return new CombatStanceMonitorTrigger(botAI); }
     static Trigger* berserker_stance(PlayerbotAI* botAI) { return new BerserkerStanceTrigger(botAI); }
     static Trigger* battle_stance(PlayerbotAI* botAI) { return new BattleStanceTrigger(botAI); }
     static Trigger* hamstring(PlayerbotAI* botAI) { return new HamstringTrigger(botAI); }
@@ -178,6 +180,7 @@ public:
         creators["shield block"] = &WarriorAiObjectContextInternal::shield_block;
         creators["bloodrage"] = &WarriorAiObjectContextInternal::bloodrage;
         creators["battle stance"] = &WarriorAiObjectContextInternal::battle_stance;
+        creators["combat stance"] = &WarriorAiObjectContextInternal::combat_stance;
         creators["heroic strike"] = &WarriorAiObjectContextInternal::heroic_strike;
         creators["intimidating shout"] = &WarriorAiObjectContextInternal::intimidating_shout;
         creators["demoralizing shout"] = &WarriorAiObjectContextInternal::demoralizing_shout;
@@ -243,6 +246,7 @@ private:
     static Action* shield_block(PlayerbotAI* botAI) { return new CastShieldBlockAction(botAI); }
     static Action* bloodrage(PlayerbotAI* botAI) { return new CastBloodrageAction(botAI); }
     static Action* battle_stance(PlayerbotAI* botAI) { return new CastBattleStanceAction(botAI); }
+    static Action* combat_stance(PlayerbotAI* botAI) { return new CastCombatStanceAction(botAI); }
     static Action* heroic_strike(PlayerbotAI* botAI) { return new CastHeroicStrikeAction(botAI); }
     static Action* intimidating_shout(PlayerbotAI* botAI) { return new CastIntimidatingShoutAction(botAI); }
     static Action* demoralizing_shout(PlayerbotAI* botAI) { return new CastDemoralizingShoutAction(botAI); }

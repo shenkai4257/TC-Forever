@@ -112,11 +112,15 @@ void TankWarriorStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
+    // Combat stance maintenance (owner spec, 2 s cadence): in combat Defensive Stance. The same
+    // trigger/action pair is wired into the non-combat engine (Battle Stance half) so the stance
+    // survives death/revive and stays pull-ready. This replaces the old plain "defensive stance"
+    // buff trigger, which per the 2026-12-05 field test never visibly fired.
     triggers.push_back(
         new TriggerNode(
-            "defensive stance",
+            "combat stance monitor",
             {
-                NextAction("defensive stance", ACTION_HIGH + 9)
+                NextAction("combat stance", ACTION_HIGH + 9)
             }
         )
     );

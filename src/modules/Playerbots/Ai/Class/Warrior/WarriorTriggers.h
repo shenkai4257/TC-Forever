@@ -17,6 +17,18 @@ public:
     bool IsActive() override;
 };
 
+// Combat stance maintenance (owner spec 2026-12-05, checked every 2 s): in combat the tank needs
+// Defensive Stance, out of combat Battle Stance keeps the pull opener ready - and restores the
+// stance a revive wipes. Wired into BOTH engines (same trigger/action names): each half only fires
+// in its own state, so the combat instance swaps to Defensive and the non-combat instance back to
+// Battle.
+class CombatStanceMonitorTrigger : public Trigger
+{
+public:
+    CombatStanceMonitorTrigger(PlayerbotAI* botAI) : Trigger(botAI, "combat stance monitor", 2 * IN_MILLISECONDS) {}
+    bool IsActive() override;
+};
+
 BUFF_TRIGGER(BattleStanceTrigger, "battle stance");
 BUFF_TRIGGER(DefensiveStanceTrigger, "defensive stance");
 BUFF_TRIGGER(BerserkerStanceTrigger, "berserker stance");

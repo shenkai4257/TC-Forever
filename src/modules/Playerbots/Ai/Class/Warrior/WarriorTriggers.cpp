@@ -8,6 +8,16 @@
 #include "SpellHistory.h"
 #include "Playerbots.h"
 
+bool CombatStanceMonitorTrigger::IsActive()
+{
+    // In combat the tank needs Defensive Stance; out of combat Battle Stance keeps the pull opener
+    // ready (and restores the stance a revive wipes).
+    if (bot->IsInCombat())
+        return !botAI->HasAura("defensive stance", bot);
+
+    return !botAI->HasAura("battle stance", bot);
+}
+
 bool BloodrageBuffTrigger::IsActive()
 {
     // In combat only. Bloodrage costs no target and produces rage, so at full health with an empty

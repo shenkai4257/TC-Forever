@@ -114,3 +114,42 @@ bool CastRetaliationAction::isUseful()
     // Only cast Retaliation if there are at least 2 melee attackers
     return meleeAttackers >= 2;
 }
+
+bool DoTankChargeOpener(PlayerbotAI* botAI, Unit* target)
+{
+    Player* bot = botAI->GetBot();
+    if (!bot || !target || !target->IsAlive() || bot->IsInCombat())
+        return false;
+
+    uint32 const chargeId = botAI->GetAiObjectContext()->GetValue<uint32>("spell id", "charge")->Get();
+    if (!chargeId || !bot->HasSpell(chargeId) || bot->GetSpellHistory()->HasCooldown(chargeId))
+        return false;
+
+    float const distance = bot->GetExactDist(target);
+    if (distance < 8.0f || distance > 25.0f)
+        return false;
+
+    if (!bot->IsWithinLOSInMap(target))
+        return false;
+
+    bool const hasVanguard = bot->HasSpell(SPELL_TANK_CHARGE_VANGUARD);
+    bool const inBattle = botAI->HasAura("battle stance", bot);
+    bool const inDefensive = botAI->HasAura("defensive stance", bot);
+
+    // Stance dance in one call: swap (Battle Stance for the no-talent path, Defensive Stance with
+    // Vanguard), charge, then let the stance monitor finish the Defensive swap once combat is
+    // underway - the 1 s stance cooldown refuses a second swap in the same tick anyway.
+    if (!inBattle && !(hasVanguard && inDefensive))
+    {
+        if (hasVanguard)
+            botAI->CastSpell("defensive stance", bot);
+        else
+            botAI->CastSpell("battle stance", bot);
+    }
+
+    bool const charged = botAI->CastSpell(chargeId, target);
+    if (charged && !hasVanguard && !inDefensive)
+        botAI->CastSpell("defensive stance", bot);
+
+    return charged;
+}

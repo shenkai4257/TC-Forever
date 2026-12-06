@@ -17,6 +17,7 @@
 #include "ServerFacade.h"
 #include "Unit.h"
 #include "WaitForAttackStrategy.h"
+#include "WarriorActions.h"
 
 bool AttackAction::Execute(Event /*event*/)
 {
@@ -141,6 +142,20 @@ bool AttackAction::Attack(Unit* target, bool with_pet /*true*/)
     // Check is needed to stop some auto-attack situations.
     if (botAI->IsInVehicle() && !botAI->IsInVehicle(false, false, true))
         return false;
+
+    // Protection opener (owner 2026-12-05): with the target 8-25 yd away and out of combat, the
+    // tank charges instead of walking into melee. This must happen BEFORE the engine is switched
+    // to combat below: the charge trigger lives on the non-combat engine, and once the attack
+    // flow forces BOT_STATE_COMBAT its out-of-combat window is closed for good. The dash runs as
+    // a HIGHEST-priority effect motion (follow cannot cut it), the landing starts the fight in
+    // melee range, and the combat engine's reach-melee never gets to compete with the charge.
+    if (PlayerbotAI::IsTank(bot, true) && DoTankChargeOpener(botAI, target))
+    {
+        bot->SetSelection(target->GetGUID());
+        botAI->GetAiObjectContext()->GetValue<Unit*>("current target")->Set(target);
+        botAI->ChangeEngine(BOT_STATE_COMBAT);
+        return true;
+    }
 
     Unit* oldTarget = context->GetValue<Unit*>("current target")->Get();
     // The attack MODE is not a per-tick distance check. A melee spec keeps UNIT_STATE_MELEE_ATTACKING

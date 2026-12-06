@@ -92,6 +92,30 @@ public:
     }
 };
 
+// The maintenance half of CombatStanceMonitorTrigger: one action, branch on the combat state.
+// In combat Defensive Stance, out of combat Battle Stance (pull opener ready).
+class CastCombatStanceAction : public Action
+{
+public:
+    CastCombatStanceAction(PlayerbotAI* botAI) : Action(botAI, "combat stance") {}
+
+    bool Execute(Event /*event*/) override
+    {
+        if (bot->IsInCombat())
+            return botAI->CastSpell("defensive stance", bot);
+
+        return botAI->CastSpell("battle stance", bot);
+    }
+};
+
+// Protection pull opener, shared with AttackAction::Attack (the "attack" command flow): the
+// stance dance around the charge, in one call. Validates the vanilla Charge window itself
+// (out of combat, 8-25 yd, spell ready, line of sight). Returns true when the charge is flying -
+// the dash then runs as a HIGHEST-priority effect motion (follow cannot cut it), the landing
+// starts the fight in melee range, and the stance monitor finishes the Defensive swap once
+// combat is underway (the 1 s stance cooldown would refuse it in the same tick).
+bool DoTankChargeOpener(PlayerbotAI* botAI, Unit* target);
+
 DEBUFF_CHECKISOWNER_ACTION(CastRendAction, "rend");
 // DEBUFF_ENEMY_ACTION(CastRendOnAttackerAction, "rend");
 
