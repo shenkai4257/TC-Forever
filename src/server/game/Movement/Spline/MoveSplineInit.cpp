@@ -707,8 +707,16 @@ namespace Movement
 
             if ((splineRunning || queued) && !mergeFits && !dashRunning)
             {
+                TC_LOG_INFO("playerbots", "[merge-stop] {} queued={} new={} z={:.2f} pos=({:.1f},{:.1f})",
+                    unit->ToPlayer()->GetName(), queued, newPoints, unit->GetPositionZ(),
+                    unit->GetPositionX(), unit->GetPositionY());
                 MoveSplineInit(unit).Stop(true);
                 chain = MergeChainState{};
+            }
+            else if (dashRunning && !mergeFits)
+            {
+                TC_LOG_INFO("playerbots", "[merge-skip] {} queued={} new={}",
+                    unit->ToPlayer()->GetName(), queued, newPoints);
             }
 
             if (s_mergeChain.size() > 8192)
