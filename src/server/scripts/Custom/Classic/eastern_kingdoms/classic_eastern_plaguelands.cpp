@@ -17,8 +17,9 @@
 
 // Classic 1.60 port of VMaNGOS src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp (ScriptDev2 lineage, GPL-2)
 // Ported: npc_eris_havenfire (quest 7622 The Balance of Light) + npc_eris_havenfire_peasant (summoned-only, required by the
-// event), go_mark_of_detonation (quest 6041), npc_guard_didier, npc_caravan_mule.
-// Not ported (not requested): go_darrowshire_trigger, npc_joseph_redpath, npc_demetria.
+// event), go_darrowshire_trigger + npc_joseph_redpath (quest 5721 The Battle of Darrowshire), go_mark_of_detonation
+// (quest 6041), npc_guard_didier, npc_caravan_mule.
+// Not ported (not requested): npc_demetria.
 
 #include "ScriptMgr.h"
 #include "CreatureGroups.h"
@@ -41,6 +42,747 @@
 #include <list>
 #include <map>
 #include <vector>
+
+/*######
+## go_darrowshire_trigger (quest 5721 The Battle of Darrowshire)
+######*/
+
+// The player puts down the Relic Bundle (item 15209, spell 18987 summons this object for 60 s) at the Darrowshire town square:
+// the Scourge attack the town for about ten minutes, Davil Lightfire fights Horgus the Ravager, then Captain Redpath comes,
+// Marduk the Black corrupts him, and when Redpath the Corrupted dies his son Joseph's spirit appears (the quest credit).
+// Taking it as a proper port was prompted by ntlf9t's ForeverCore fork (94c1ca8f), which flagged the missing script.
+
+Position const DarrowshireEvent[] =
+{
+    {1500.04f, -3662.67f, 82.832f, 3.70805f},       // Attacker spawn 1
+    {1506.17f, -3686.72f, 82.8769f, 5.75945f},      // Attacker spawn 2
+    {1512.81f, -3724.64f, 87.12099f, 1.64164f},     // Attacker spawn 3
+    {1537.6f, -3677.1f, 88.7f, 3.14884f},           // Attacker spawn Bloodletter
+
+    {1484.68f, -3668.74f, 80.6953f, 0.236567f},     // Defender spawn 1
+    {1493.53f, -3695.01f, 80.1347f, 0.264055f},     // Defender spawn 2
+    {1505.28f, -3718.83f, 83.343f, 1.36911f},       // Defender spawn 3
+    {1446.8f, -3694.27f, 76.5966f, 0.401503f}       // Defender spawn Davil Lightfire / Captain Redpath / Joseph Redpath
+};
+
+enum DarrowshireTriggerData
+{
+    // Attacker
+    NPC_MARAUDING_CORPSE        = 10951,
+    NPC_MARAUDING_SKELETON      = 10952,
+    NPC_SERVANT_OF_HORGUS       = 10953,
+    NPC_BLOODLETTER             = 10954,
+    NPC_HORGUS_THE_RAVAGER      = 10946,
+    NPC_MARDUK_THE_BLACK        = 10939,
+    NPC_REDPATH_THE_CORRUPTED   = 10938,
+    NPC_DARROWSHIRE_BETRAYER    = 10947,
+
+    // Defender
+    NPC_DARROWSHIRE_DEFENDER    = 10948,
+    NPC_SILVERHAND_DISCIPLE     = 10949,
+    NPC_REDPATH_MILITIA         = 10950,
+    NPC_DAVIL_LIGHTFIRE         = 10944,
+    NPC_CAPTAIN_REDPATH         = 10937,
+    NPC_JOSEPH_REDPATH          = 10936,
+    NPC_DAVIL_CROKFORD          = 10945,
+
+    GO_DARROWSHIRE_TRIGGER      = 177526, // Spawned by spell 18987
+
+    SAY_HORGUS_DIED             = 7368,
+    SAY_LIGHTFIRE_DIED          = 7366,
+    SAY_REDPATH_DIED            = 7369,
+    SAY_SCOURGE_DEFEATED        = 7407,
+    SAY_MILITIA_RANDOM_1        = 7347,
+    SAY_MILITIA_RANDOM_2        = 7348,
+    SAY_MILITIA_RANDOM_3        = 7349,
+    SAY_MILITIA_RANDOM_4        = 7350,
+    SAY_MILITIA_RANDOM_5        = 7351,
+    SAY_MILITIA_RANDOM_6        = 7352,
+    SAY_MILITIA_RANDOM_7        = 7353,
+    SAY_MILITIA_RANDOM_8        = 7354,
+    SAY_DEFENDER_YELL           = 7358,
+    SAY_LIGHTFIRE_YELL          = 7343,
+    SAY_DAVIL_YELL              = 7346,
+    SAY_HORGUS_YELL             = 7344,
+    SAY_DAVIL_DESPAWN           = 7227,
+    SAY_REDPATH_YELL            = 7355,
+    SAY_REDPATH_CORRUPTED       = 7357,
+    SAY_MARDUK_YELL             = 7471,
+
+    QUEST_BATTLE_DARROWSHIRE    = 5721
+};
+
+// VMaNGOS keeps the object alive with SetRespawnTime(15 * MINUTE); the summoning spell gives it only 60 s.
+constexpr Seconds DarrowshireTriggerLifetime = 15min;
+
+struct classic_go_darrowshire_trigger : public GameObjectAI
+{
+    explicit classic_go_darrowshire_trigger(GameObject* go) : GameObjectAI(go), m_cleanupDone(false), m_initialized(false),
+        m_defenderFaction(0), m_lifetimeTimer(0)
+    {
+        // TODO(classic): VMaNGOS SetCreatureSummonLimit(200) - TC master has no per-object summon limit.
+        ResetEventData();
+    }
+
+    bool m_cleanupDone;
+    bool m_initialized;
+
+    uint32 m_phaseStep;
+    uint32 m_phaseTimer;
+    std::array<uint32, 7> m_mobTimer;
+    uint32 m_defenderFaction;
+    uint32 m_lifetimeTimer;
+    std::list<ObjectGuid> m_summonedMobsList;
+
+    // VMaNGOS SummonedMovementInform: TC has no movement hook for an object's summons, so the patrol tick (m_mobTimer[6],
+    // run every second here) sends the next point once a summon has stopped at the point it was sent to.
+    std::map<ObjectGuid, uint32> m_patrolPoint;
+    ObjectGuid m_firstDefenderGuid;
+
+    ObjectGuid m_mardukGuid;
+    ObjectGuid m_redpathGuid;
+    ObjectGuid m_redpathCorruptedGuid;
+    ObjectGuid m_davilGuid;
+    ObjectGuid m_horgusGuid;
+
+    void ResetEventData()
+    {
+        m_phaseStep = 0;
+        m_phaseTimer = 6000;
+
+        m_mobTimer[0] = 15000;
+        m_mobTimer[1] = 17000;
+        m_mobTimer[2] = m_mobTimer[3] = m_mobTimer[4] = m_mobTimer[5] = m_mobTimer[6] = 0;
+        m_summonedMobsList.clear();
+        m_patrolPoint.clear();
+    }
+
+    // VMaNGOS Reset(): the defenders get the faction of the questing player's side, so they attack the Scourge on sight
+    void SelectDefenderFaction()
+    {
+        m_defenderFaction = 0;
+        if (!me->GetAreaId())
+            return;
+
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (player && player->IsAlive() && !player->IsGameMaster() && me->IsWithinDist(player, 20.0f, false)
+                && player->GetQuestStatus(QUEST_BATTLE_DARROWSHIRE) == QUEST_STATUS_INCOMPLETE)
+            {
+                m_defenderFaction = player->GetTeam() == HORDE ? 85 /*Orgrimmar*/ : 57 /*Ironforge*/;
+                break;
+            }
+        }
+    }
+
+    void ApplyDefenderFaction(Creature* summoned) const
+    {
+        // VMaNGOS sets the faction even when no questing player was found (0); we keep the template's faction then
+        if (m_defenderFaction)
+            summoned->SetFaction(m_defenderFaction);
+    }
+
+    void DespawnGuid(ObjectGuid& guid)
+    {
+        if (Creature* creature = me->GetMap()->GetCreature(guid))
+            creature->DespawnOrUnsummon();
+        guid.Clear();
+    }
+
+    void DespawnAll()
+    {
+        m_cleanupDone = true;
+        m_mobTimer.fill(0);
+        m_phaseTimer = 0;
+
+        for (ObjectGuid const& guid : m_summonedMobsList)
+            if (Creature* creature = me->GetMap()->GetCreature(guid))
+                if (creature->IsAlive() && creature->GetEntry() != NPC_JOSEPH_REDPATH && creature->GetEntry() != NPC_DAVIL_CROKFORD)
+                    creature->DespawnOrUnsummon(5s);
+
+        m_summonedMobsList.clear();
+        m_patrolPoint.clear();
+        DespawnGuid(m_mardukGuid);
+        DespawnGuid(m_redpathGuid);
+        DespawnGuid(m_redpathCorruptedGuid);
+        DespawnGuid(m_davilGuid);
+        DespawnGuid(m_horgusGuid);
+
+        std::list<Creature*> betrayers;
+        me->GetCreatureListWithEntryInGrid(betrayers, NPC_DARROWSHIRE_BETRAYER, 150.0f);
+        for (Creature* betrayer : betrayers)
+            betrayer->DespawnOrUnsummon();
+
+        me->DespawnOrUnsummon();
+    }
+
+    void MoveOnPatrol(Creature* summoned, uint32 pointId, uint32 eventIndex)
+    {
+        summoned->GetMotionMaster()->MovePoint(pointId, DarrowshireEvent[eventIndex], true, {}, 5.0f);
+        m_patrolPoint[summoned->GetGUID()] = pointId;
+    }
+
+    void JustSummoned(Creature* summoned) override
+    {
+        m_summonedMobsList.push_back(summoned->GetGUID());
+
+        switch (summoned->GetEntry())
+        {
+            case NPC_DARROWSHIRE_DEFENDER:
+            case NPC_SILVERHAND_DISCIPLE:
+            case NPC_REDPATH_MILITIA:
+                ApplyDefenderFaction(summoned);
+                [[fallthrough]];
+            case NPC_MARAUDING_CORPSE:
+            case NPC_MARAUDING_SKELETON:
+            case NPC_SERVANT_OF_HORGUS:
+                summoned->GetMotionMaster()->MoveRandom(5.0f); // VMaNGOS MoveRandom() default wander distance
+                break;
+            case NPC_BLOODLETTER:
+                summoned->SetWalk(true);
+                summoned->SetHomePosition(DarrowshireEvent[5]);
+                MoveOnPatrol(summoned, 0, 5);
+                break;
+            case NPC_DAVIL_LIGHTFIRE:
+            case NPC_CAPTAIN_REDPATH:
+                ApplyDefenderFaction(summoned);
+                summoned->SetWalk(false);
+                summoned->SetHomePosition(DarrowshireEvent[4]);
+                MoveOnPatrol(summoned, 2, 4);
+                break;
+            case NPC_MARDUK_THE_BLACK:
+                summoned->SetUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
+                summoned->SetImmuneToNPC(true);
+                summoned->DespawnOrUnsummon(12s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // VMaNGOS SummonedMovementInform, driven from the patrol tick: true when the summon was given its next movement
+    bool PatrolPointReached(Creature* summoned, uint32 pointId)
+    {
+        switch (summoned->GetEntry())
+        {
+            case NPC_DAVIL_LIGHTFIRE:
+            case NPC_CAPTAIN_REDPATH:
+            case NPC_BLOODLETTER:
+            {
+                static constexpr std::array<uint32, 4> nextEventIndex = { 7, 4, 6, 5 }; // after point 0, 1, 2, 3
+                if (pointId > 3)
+                    return false;
+                summoned->SetWalk(true);
+                MoveOnPatrol(summoned, (pointId + 1) % 4, nextEventIndex[pointId]);
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    void SummonedCreatureDies(Creature* summoned, Unit* /*killer*/) override
+    {
+        m_patrolPoint.erase(summoned->GetGUID());
+
+        switch (summoned->GetEntry())
+        {
+            case NPC_HORGUS_THE_RAVAGER:
+            {
+                if (Creature* defender = me->FindNearestCreature(NPC_DARROWSHIRE_DEFENDER, 100.0f, true))
+                    ClassicScriptText(SAY_HORGUS_DIED, defender);
+                m_phaseStep = 3;
+                m_phaseTimer = 8000;
+                break;
+            }
+            case NPC_DAVIL_LIGHTFIRE:
+            {
+                if (m_phaseStep < 3)
+                {
+                    // fail quest
+                    if (Creature* defender = me->FindNearestCreature(NPC_DARROWSHIRE_DEFENDER, 100.0f, true))
+                        ClassicScriptText(SAY_LIGHTFIRE_DIED, defender);
+                    DespawnAll();
+                }
+                break;
+            }
+            case NPC_CAPTAIN_REDPATH:
+            {
+                if (m_phaseStep < 5)
+                {
+                    // fail quest
+                    if (Creature* defender = me->FindNearestCreature(NPC_DARROWSHIRE_DEFENDER, 100.0f, true))
+                        ClassicScriptText(SAY_REDPATH_DIED, defender);
+                    DespawnAll();
+                }
+                break;
+            }
+            case NPC_REDPATH_THE_CORRUPTED:
+            {
+                if (Creature* defender = me->FindNearestCreature(NPC_DARROWSHIRE_DEFENDER, 100.0f, true))
+                    ClassicScriptText(SAY_SCOURGE_DEFEATED, defender);
+                me->SummonCreature(NPC_JOSEPH_REDPATH, DarrowshireEvent[7].GetPositionX(), DarrowshireEvent[7].GetPositionY(),
+                    DarrowshireEvent[7].GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600s);
+                me->SummonCreature(NPC_DAVIL_CROKFORD, 1465.43f, -3678.48f, 78.0816f, 0.0402176f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120s);
+                DespawnAll();
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    Creature* SummonNear(uint32 entry, Position const& center, float radius)
+    {
+        Position pos = me->GetRandomPoint(center, radius);
+        return me->SummonCreature(entry, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120s);
+    }
+
+    Creature* SummonAtTownEdge(uint32 entry)
+    {
+        Position const& pos = DarrowshireEvent[7];
+        return me->SummonCreature(entry, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120s);
+    }
+
+    void UpdatePatrols()
+    {
+        for (ObjectGuid const& guid : m_summonedMobsList)
+        {
+            Creature* creature = me->GetMap()->GetCreature(guid);
+            if (!creature || !creature->IsAlive() || creature->IsInCombat())
+                continue;
+
+            MovementGeneratorType const moveType = creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
+            if (moveType == POINT_MOTION_TYPE || moveType == HOME_MOTION_TYPE)
+                continue;
+
+            // the first defender runs to the first defender spot, then wanders (VMaNGOS point 0 inform)
+            if (guid == m_firstDefenderGuid)
+            {
+                m_firstDefenderGuid.Clear();
+                creature->GetMotionMaster()->MoveRandom(5.0f);
+                continue;
+            }
+
+            uint32 const entry = creature->GetEntry();
+            if (entry != NPC_BLOODLETTER && entry != NPC_DAVIL_LIGHTFIRE && entry != NPC_CAPTAIN_REDPATH)
+                continue;
+
+            // reached the point it was sent to: go on to the next one
+            auto itr = m_patrolPoint.find(guid);
+            if (itr != m_patrolPoint.end() && PatrolPointReached(creature, itr->second))
+                continue;
+
+            // VMaNGOS patrol management: a patrolling summon that stands idle (after a fight) goes to a random patrol point
+            uint32 const point = urand(0, 3);
+            static constexpr std::array<uint32, 4> eventIndex = { 5, 7, 4, 6 };
+            MoveOnPatrol(creature, point, eventIndex[point]);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (m_cleanupDone)
+            return;
+
+        if (!m_initialized)
+        {
+            // Already summoned ? Do not launch the event twice.
+            std::list<GameObject*> otherTriggers;
+            me->GetGameObjectListWithEntryInGrid(otherTriggers, GO_DARROWSHIRE_TRIGGER, 100.0f);
+            if (otherTriggers.size() > 1)
+            {
+                m_cleanupDone = true;
+                me->DespawnOrUnsummon();
+                return;
+            }
+            m_initialized = true;
+            me->SetRespawnTime(DarrowshireTriggerLifetime.count());
+            m_lifetimeTimer = uint32(Milliseconds(DarrowshireTriggerLifetime).count()) - 5000;
+            SelectDefenderFaction();
+        }
+
+        // VMaNGOS OnRemoveFromWorld: clean up when the object goes (TC objects have no such AI hook, so a little before)
+        if (m_lifetimeTimer <= diff)
+        {
+            DespawnAll();
+            return;
+        }
+        m_lifetimeTimer -= diff;
+
+        for (std::size_t i = 0; i < m_mobTimer.size(); ++i)
+        {
+            if (m_mobTimer[i] && m_mobTimer[i] <= diff)
+            {
+                switch (i)
+                {
+                    case 0: // NPC_MARAUDING_CORPSE / NPC_MARAUDING_SKELETON
+                    {
+                        for (uint32 j = 0; j < 3; ++j)
+                        {
+                            uint32 amount = urand(1, 2);
+                            for (uint32 k = 0; k < amount; ++k)
+                                SummonNear(urand(0, 1) ? NPC_MARAUDING_CORPSE : NPC_MARAUDING_SKELETON, DarrowshireEvent[j], 5.0f);
+                        }
+                        m_mobTimer[i] = 25000;
+                        break;
+                    }
+                    case 1: // NPC_DARROWSHIRE_DEFENDER
+                    {
+                        for (uint32 j = 4; j < 7; ++j)
+                            SummonNear(NPC_DARROWSHIRE_DEFENDER, DarrowshireEvent[j], 5.0f);
+                        m_mobTimer[i] = 45000;
+                        break;
+                    }
+                    case 2: // NPC_SERVANT_OF_HORGUS
+                    {
+                        if (m_phaseStep != 2)
+                        {
+                            m_mobTimer[i] = 0;
+                            break;
+                        }
+
+                        for (uint32 j = 0; j < 3; ++j)
+                        {
+                            uint32 amount = urand(1, 2);
+                            for (uint32 k = 0; k < amount; ++k)
+                                SummonNear(NPC_SERVANT_OF_HORGUS, DarrowshireEvent[j], 5.0f);
+                        }
+                        m_mobTimer[i] = 35000;
+                        break;
+                    }
+                    case 3: // NPC_SILVERHAND_DISCIPLE
+                    {
+                        if (m_phaseStep <= 2)
+                        {
+                            m_mobTimer[i] = 0;
+                            break;
+                        }
+
+                        for (uint32 j = 4; j < 7; ++j)
+                            SummonNear(NPC_SILVERHAND_DISCIPLE, DarrowshireEvent[j], 5.0f);
+                        m_mobTimer[i] = 45000;
+                        break;
+                    }
+                    case 4: // NPC_BLOODLETTER
+                    {
+                        for (uint32 j = 0; j < 3; ++j)
+                            SummonNear(NPC_BLOODLETTER, DarrowshireEvent[3], 5.0f);
+                        m_mobTimer[i] = 35000;
+                        break;
+                    }
+                    case 5: // NPC_REDPATH_MILITIA
+                    {
+                        if (m_phaseStep <= 4)
+                        {
+                            m_mobTimer[i] = 0;
+                            break;
+                        }
+
+                        bool yelled = false;
+                        for (uint32 j = 4; j < 7; ++j)
+                        {
+                            if (Creature* militia = SummonNear(NPC_REDPATH_MILITIA, DarrowshireEvent[j], 6.0f))
+                            {
+                                if (!yelled)
+                                {
+                                    static constexpr std::array<uint32, 8> militiaSays = { SAY_MILITIA_RANDOM_1, SAY_MILITIA_RANDOM_2,
+                                        SAY_MILITIA_RANDOM_3, SAY_MILITIA_RANDOM_4, SAY_MILITIA_RANDOM_5, SAY_MILITIA_RANDOM_6,
+                                        SAY_MILITIA_RANDOM_7, SAY_MILITIA_RANDOM_8 };
+                                    ClassicScriptText(militiaSays[urand(0, 7)], militia);
+                                    yelled = true;
+                                }
+                            }
+                        }
+                        m_mobTimer[i] = 45000;
+                        break;
+                    }
+                    case 6: // patrol management NPC_DAVIL_LIGHTFIRE NPC_BLOODLETTER NPC_CAPTAIN_REDPATH
+                    {
+                        UpdatePatrols();
+                        m_mobTimer[i] = 1000; // VMaNGOS 5000 for the idle check; its point-reached hook ran at once
+                        break;
+                    }
+                    default:
+                        break;
+                }
+
+                if (m_cleanupDone)
+                    return;
+            }
+            else if (m_mobTimer[i])
+                m_mobTimer[i] -= diff;
+        }
+
+        if (m_phaseTimer && m_phaseTimer <= diff)
+        {
+            switch (m_phaseStep)
+            {
+                case 0: // spawn first defenders
+                {
+                    if (Creature* defender = SummonAtTownEdge(NPC_DARROWSHIRE_DEFENDER))
+                    {
+                        ClassicScriptText(SAY_DEFENDER_YELL, defender);
+                        defender->SetWalk(false);
+                        defender->SetHomePosition(DarrowshireEvent[4]);
+                        defender->GetMotionMaster()->MovePoint(0, DarrowshireEvent[4], true, {}, 3.0f);
+                        m_firstDefenderGuid = defender->GetGUID();
+                        // the patrol tick also sends the first defender on (VMaNGOS starts that timer later, but its
+                        // movement hook ran from the start)
+                        m_mobTimer[6] = 1000;
+                        m_phaseTimer = urand(120000, 180000);
+                        m_phaseStep = 1;
+                    }
+                    break;
+                }
+                case 1: // 2:30 - 3 min after player puts down the bag
+                {
+                    if (Creature* davilLightfire = SummonAtTownEdge(NPC_DAVIL_LIGHTFIRE))
+                    {
+                        ClassicScriptText(SAY_LIGHTFIRE_YELL, davilLightfire);
+                        m_davilGuid = davilLightfire->GetGUID();
+                        m_phaseTimer = 60000;
+                        m_mobTimer[2] = 4000;
+                        m_mobTimer[3] = 6000;
+                        m_phaseStep = 2;
+                    }
+                    break;
+                }
+                case 2: // Horgus is spawned
+                {
+                    Creature* davil = me->GetMap()->GetCreature(m_davilGuid);
+                    if (!davil)
+                        break;
+
+                    if (me->GetMap()->GetCreature(m_horgusGuid))
+                    {
+                        ClassicScriptText(SAY_DAVIL_YELL, davil);
+                        m_phaseTimer = 0;
+                        break;
+                    }
+
+                    if (Creature* horgus = SummonNear(NPC_HORGUS_THE_RAVAGER, davil->GetPosition(), 6.0f))
+                    {
+                        horgus->AI()->AttackStart(davil);
+                        m_horgusGuid = horgus->GetGUID();
+                        ClassicScriptText(SAY_HORGUS_YELL, horgus);
+                        m_phaseTimer = 3000;
+                    }
+                    break;
+                }
+                case 3: // Horgus the Ravager is slain, Davil despawns, and Redpath spawns
+                {
+                    if (Creature* davil = me->GetMap()->GetCreature(m_davilGuid))
+                    {
+                        m_patrolPoint.erase(m_davilGuid);
+                        davil->DespawnOrUnsummon(2s);
+                        ClassicScriptText(SAY_DAVIL_DESPAWN, davil);
+                        m_davilGuid.Clear(); // VMaNGOS finds the despawned Davil gone on the next step
+                        m_phaseTimer = 10000;
+                        break;
+                    }
+
+                    if (Creature* redpath = SummonAtTownEdge(NPC_CAPTAIN_REDPATH))
+                    {
+                        ClassicScriptText(SAY_REDPATH_YELL, redpath);
+                        m_redpathGuid = redpath->GetGUID();
+                        m_phaseTimer = urand(300000, 350000);
+                        m_phaseStep = 4;
+                        m_mobTimer[4] = 4000;
+                        m_mobTimer[5] = 6000;
+                    }
+                    break;
+                }
+                case 4: // Marduk spawns, normal Redpath is killed and corrupted Redpath spawns
+                {
+                    if (Creature* marduk = me->GetMap()->GetCreature(m_mardukGuid))
+                    {
+                        if (Creature* redpath = me->GetMap()->GetCreature(m_redpathGuid))
+                        {
+                            m_phaseStep = 5;
+                            m_phaseTimer = 0;
+                            Position const redpathPos = redpath->GetPosition();
+                            Unit::DealDamage(marduk, redpath, redpath->GetHealth(), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                            if (Creature* redpathCorrupted = me->SummonCreature(NPC_REDPATH_THE_CORRUPTED, redpathPos.GetPositionX(),
+                                redpathPos.GetPositionY(), redpathPos.GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120s))
+                            {
+                                ClassicScriptText(SAY_REDPATH_CORRUPTED, redpathCorrupted);
+                                m_redpathCorruptedGuid = redpathCorrupted->GetGUID();
+                            }
+                        }
+                        break;
+                    }
+
+                    if (Creature* redpath = me->GetMap()->GetCreature(m_redpathGuid))
+                    {
+                        if (Creature* marduk = SummonNear(NPC_MARDUK_THE_BLACK, redpath->GetPosition(), 10.0f))
+                        {
+                            ClassicScriptText(SAY_MARDUK_YELL, marduk);
+                            m_mardukGuid = marduk->GetGUID();
+                            m_phaseTimer = 5000;
+                        }
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+        else if (m_phaseTimer)
+            m_phaseTimer -= diff;
+    }
+};
+
+/*######
+## npc_joseph_redpath (quest 5721 credit, summoned by go_darrowshire_trigger)
+######*/
+
+enum JosephRedpathData
+{
+    SAY_JOSEPH_1            = 7397,
+    SAY_PAMELA_1            = 7399,
+    SAY_PAMELA_2            = 7400,
+    SAY_PAMELA_3            = 7401,
+    SAY_JOSEPH_2            = 7398,
+    SAY_PAMELA_4            = 7402,
+    SAY_JOSEPH_3            = 7403,
+
+    NPC_PAMELA_REDPATH      = 10926
+};
+
+struct classic_npc_joseph_redpath : public ScriptedAI
+{
+    explicit classic_npc_joseph_redpath(Creature* creature) : ScriptedAI(creature), m_eventStarted(false), m_eventStep(0), m_eventTimer(0) { }
+
+    bool m_eventStarted;
+    uint32 m_eventStep;
+    uint32 m_eventTimer;
+
+    void Reset() override { }
+
+    void BeginEvent()
+    {
+        if (!m_eventStarted)
+        {
+            m_eventTimer = 30000;
+            m_eventStep = 0;
+            m_eventStarted = true;
+        }
+    }
+
+    bool OnGossipHello(Player* player) override
+    {
+        // VMaNGOS sends menu 3861 itself; ours comes from the creature's own gossip menu (return false)
+        if (player->GetQuestStatus(QUEST_BATTLE_DARROWSHIRE) == QUEST_STATUS_INCOMPLETE)
+        {
+            player->KilledMonsterCredit(NPC_JOSEPH_REDPATH, me->GetGUID());
+            me->HandleEmoteCommand(EMOTE_ONESHOT_BEG);
+            BeginEvent();
+        }
+        return false;
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE)
+            return;
+
+        switch (pointId)
+        {
+            case 0:
+                me->GetMotionMaster()->MovePoint(1, 1434.22f, -3668.756f, 76.671f, true, {}, 1.5f);
+                break;
+            case 1:
+                me->GetMotionMaster()->MovePoint(2, 1438.526f, -3632.733f, 78.268f, true, {}, 1.2f);
+                ClassicScriptText(SAY_JOSEPH_1, me);
+                m_eventTimer = 3000;
+                break;
+            case 2:
+                if (Creature* pamela = me->FindNearestCreature(NPC_PAMELA_REDPATH, 150.0f, true))
+                {
+                    ClassicScriptText(SAY_PAMELA_2, pamela);
+                    me->SetWalk(false);
+                    float x, y, z = 0.0f;
+                    pamela->GetContactPoint(me, x, y, z, 1.0f);
+                    me->GetMotionMaster()->MovePoint(3, x, y, z, true, {}, 4.0f);
+                    m_eventTimer = 0;
+                }
+                else
+                    m_eventTimer = 1;
+                break;
+            case 3:
+                if (Creature* pamela = me->FindNearestCreature(NPC_PAMELA_REDPATH, 20.0f, true))
+                {
+                    me->SetFacingToObject(pamela);
+                    pamela->SetFacingToObject(me);
+                }
+                m_eventTimer = 2000;
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!m_eventTimer)
+            return;
+
+        if (m_eventTimer > diff)
+        {
+            m_eventTimer -= diff;
+            return;
+        }
+
+        switch (m_eventStep)
+        {
+            case 0:
+                me->RemoveNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+                me->GetMotionMaster()->MovePoint(0, 1431.501f, -3684.229f, 75.726f, true, {}, 1.5f);
+                ++m_eventStep;
+                m_eventTimer = 0;
+                break;
+            case 1:
+                if (Creature* pamela = me->FindNearestCreature(NPC_PAMELA_REDPATH, 150.0f, true))
+                {
+                    ClassicScriptText(SAY_PAMELA_1, pamela);
+                    pamela->GetMotionMaster()->MovePoint(0, 1450.733f, -3599.974f, 85.621f, true, {}, 4.0f);
+                }
+                ++m_eventStep;
+                m_eventTimer = 0;
+                break;
+            case 2:
+                if (Creature* pamela = me->FindNearestCreature(NPC_PAMELA_REDPATH, 150.0f, true))
+                    ClassicScriptText(SAY_PAMELA_3, pamela);
+                ++m_eventStep;
+                m_eventTimer = 5000;
+                break;
+            case 3:
+                ClassicScriptText(SAY_JOSEPH_2, me);
+                ++m_eventStep;
+                m_eventTimer = 3000;
+                break;
+            case 4:
+                if (Creature* pamela = me->FindNearestCreature(NPC_PAMELA_REDPATH, 150.0f, true))
+                    ClassicScriptText(SAY_PAMELA_4, pamela);
+                ++m_eventStep;
+                m_eventTimer = 4000;
+                break;
+            case 5:
+                ClassicScriptText(SAY_JOSEPH_3, me);
+                me->SetNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+                me->DespawnOrUnsummon(6s);
+                if (Creature* pamela = me->FindNearestCreature(NPC_PAMELA_REDPATH, 150.0f, true))
+                    pamela->DespawnOrUnsummon(4s);
+                m_eventTimer = 0;
+                break;
+            default:
+                m_eventTimer = 0;
+                break;
+        }
+    }
+};
 
 /*######
 ## npc_eris_havenfire
@@ -978,6 +1720,8 @@ struct classic_npc_caravan_mule : public ClassicCaravanPassiveAI
 
 void AddSC_classic_eastern_plaguelands()
 {
+    RegisterGameObjectAI(classic_go_darrowshire_trigger);
+    RegisterCreatureAI(classic_npc_joseph_redpath);
     RegisterCreatureAI(classic_npc_eris_havenfire);
     RegisterCreatureAI(classic_npc_eris_havenfire_peasant);
     RegisterGameObjectAI(classic_go_mark_of_detonation);

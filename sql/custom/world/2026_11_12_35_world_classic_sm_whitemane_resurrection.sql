@@ -1,4 +1,4 @@
--- Scarlet Monastery: High Inquisitor Whitemane comes in, fights, and raises Commander Mograine (fix found by SIN).
+-- Scarlet Monastery: High Inquisitor Whitemane comes in, fights, and raises Commander Mograine (fix found by a player).
 -- When Mograine first falls the instance script opens her door and sends her to point 100 with MovePoint (classic_instance_
 -- scarlet_monastery). Her imported SmartAI waited for movement type 9, but MovePoint reports type 8 (POINT_MOTION_TYPE), so she
 -- never reacted; the old arrival rows also left her immune to players, and her half-health rows stopped her attacks and chase

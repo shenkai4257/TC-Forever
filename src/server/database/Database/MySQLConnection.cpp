@@ -202,7 +202,11 @@ bool MySQLConnection::Execute(char const* sql)
             TC_LOG_ERROR("sql.sql", "[{}] {}", lErrno, mysql_error(m_Mysql));
 
             if (_HandleMySQLErrno(lErrno))  // If it returns true, an error was handled successfully (i.e. reconnection)
+            {
+                if (_LostOpenTransaction())
+                    return false;
                 return Execute(sql);       // Try again
+            }
 
             return false;
         }
@@ -236,7 +240,11 @@ bool MySQLConnection::Execute(PreparedStatementBase* stmt)
         TC_LOG_ERROR("sql.sql", "SQL(p): {}\n [ERROR]: [{}] {}", m_mStmt->getQueryString(), lErrno, mysql_stmt_error(msql_STMT));
 
         if (_HandleMySQLErrno(lErrno))  // If it returns true, an error was handled successfully (i.e. reconnection)
+        {
+            if (_LostOpenTransaction())
+                return false;           // m_mStmt went with the old connection's statements: don't touch it
             return Execute(stmt);       // Try again
+        }
 
         m_mStmt->ClearParameters();
         return false;
@@ -248,7 +256,11 @@ bool MySQLConnection::Execute(PreparedStatementBase* stmt)
         TC_LOG_ERROR("sql.sql", "SQL(p): {}\n [ERROR]: [{}] {}", m_mStmt->getQueryString(), lErrno, mysql_stmt_error(msql_STMT));
 
         if (_HandleMySQLErrno(lErrno))  // If it returns true, an error was handled successfully (i.e. reconnection)
+        {
+            if (_LostOpenTransaction())
+                return false;           // m_mStmt went with the old connection's statements: don't touch it
             return Execute(stmt);       // Try again
+        }
 
         m_mStmt->ClearParameters();
         return false;
@@ -371,19 +383,41 @@ bool MySQLConnection::_Query(const char* sql, MySQLResult** pResult, MySQLField*
     return true;
 }
 
-void MySQLConnection::BeginTransaction()
+// A reconnect while a transaction is open leaves the new connection in autocommit, with the statements already sent rolled back by
+// the server. Re-running the failed statement there (as Execute does outside a transaction) split the transaction: what came before
+// the loss was gone, what came after committed one statement at a time. So inside a transaction a reconnect fails the statement, and
+// ExecuteTransaction runs the whole transaction again (Karrz1/ForeverCore issue #424, reported by pjerra).
+bool MySQLConnection::_LostOpenTransaction()
 {
-    Execute("START TRANSACTION");
+    if (!m_inTransaction)
+        return false;
+
+    m_inTransaction = false;
+    m_lostInTransaction = true;
+    return true;
+}
+
+bool MySQLConnection::BeginTransaction()
+{
+    m_lostInTransaction = false;
+    if (!Execute("START TRANSACTION"))
+        return false;
+
+    m_inTransaction = true;
+    return true;
 }
 
 void MySQLConnection::RollbackTransaction()
 {
+    m_inTransaction = false;
     Execute("ROLLBACK");
 }
 
-void MySQLConnection::CommitTransaction()
+bool MySQLConnection::CommitTransaction()
 {
-    Execute("COMMIT");
+    bool const committed = Execute("COMMIT");
+    m_inTransaction = false;
+    return committed;
 }
 
 int MySQLConnection::ExecuteTransaction(std::shared_ptr<TransactionBase> transaction)
@@ -392,14 +426,38 @@ int MySQLConnection::ExecuteTransaction(std::shared_ptr<TransactionBase> transac
     if (queries.empty())
         return -1;
 
-    BeginTransaction();
+    // A connection lost before the COMMIT was sent leaves nothing applied (the server rolls the open transaction back), so the whole
+    // transaction is run again on the new connection. The queries are only cleaned up by the callers once it is all done.
+    for (uint32 attempt = 1; ; ++attempt)
+    {
+        int const errorCode = TryExecuteTransaction(queries);
+        if (!m_lostInTransaction)
+            return errorCode;
+
+        if (attempt >= 3)
+        {
+            TC_LOG_ERROR("sql.sql", "Transaction lost its connection {} times, giving up. {} queries not executed.", attempt, queries.size());
+            return CR_SERVER_LOST;
+        }
+
+        TC_LOG_WARN("sql.sql", "Transaction lost its connection, running all {} queries again (attempt {}).", queries.size(), attempt + 1);
+    }
+}
+
+int MySQLConnection::TryExecuteTransaction(std::vector<TransactionData> const& queries)
+{
+    if (!BeginTransaction())
+        return m_lostInTransaction ? CR_SERVER_LOST : NonZeroLastError();
 
     for (auto itr = queries.begin(); itr != queries.end(); ++itr)
     {
         if (!std::visit([this](auto&& data) { return this->Execute(TransactionData::ToExecutable(data)); }, itr->query))
         {
+            if (m_lostInTransaction)
+                return CR_SERVER_LOST;  // nothing to roll back: the server already did
+
             TC_LOG_WARN("sql.sql", "Transaction aborted. {} queries not executed.", queries.size());
-            int errorCode = GetLastError();
+            int errorCode = NonZeroLastError();
             RollbackTransaction();
             return errorCode;
         }
@@ -410,8 +468,31 @@ int MySQLConnection::ExecuteTransaction(std::shared_ptr<TransactionBase> transac
     // This is done in calling functions DatabaseWorkerPool<T>::DirectCommitTransaction and TransactionTask::Execute,
     // and not while iterating over every element.
 
-    CommitTransaction();
+    // The COMMIT's own result was ignored, so a transaction the server refused to commit was reported as a success.
+    if (!CommitTransaction())
+    {
+        if (m_lostInTransaction)
+        {
+            // The connection went while the COMMIT was on its way: it may or may not have been applied, and running the
+            // transaction again could apply it twice. Report it, don't retry it.
+            m_lostInTransaction = false;
+            TC_LOG_ERROR("sql.sql", "Lost the connection during COMMIT: the transaction ({} queries) may or may not have been applied.", queries.size());
+            return CR_SERVER_LOST;
+        }
+
+        int errorCode = NonZeroLastError();
+        TC_LOG_WARN("sql.sql", "Transaction COMMIT failed with MySQL errno {}. {} queries not applied.", errorCode, queries.size());
+        RollbackTransaction();
+        return errorCode;
+    }
+
     return 0;
+}
+
+int MySQLConnection::NonZeroLastError()
+{
+    uint32 const errorCode = GetLastError();
+    return errorCode ? int(errorCode) : int(CR_UNKNOWN_ERROR);
 }
 
 size_t MySQLConnection::EscapeString(char* to, const char* from, size_t length)
@@ -433,11 +514,18 @@ void MySQLConnection::Ping()
         return;
     }
 
-    mysql_ping(m_Mysql);
+    if (mysql_ping(m_Mysql))
+    {
+        uint32 const error = mysql_errno(m_Mysql);
+        TC_LOG_ERROR("sql.sql", "MySQL ping failed for database `{}`: [{}] {}", m_connectionInfo.database, error, mysql_error(m_Mysql));
+        _HandleMySQLErrno(error);
+    }
 }
 
 uint32 MySQLConnection::GetLastError()
 {
+    if (!m_Mysql)
+        return CR_SERVER_GONE_ERROR;
     return mysql_errno(m_Mysql);
 }
 
@@ -547,6 +635,8 @@ bool MySQLConnection::_HandleMySQLErrno(uint32 errNo, uint8 attempts /*= 15*/)
             {
                 TC_LOG_ERROR("sql.sql", "Lost the connection to the MySQL server!");
 
+                for (auto& stmt : m_stmts)
+                    stmt.reset();
                 mysql_close(m_Mysql);
                 m_Mysql = nullptr;
             }

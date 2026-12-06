@@ -1,4 +1,4 @@
--- SIN's fix (1amcoff1n), Quest and World Fixes for 0.1.36, file 2026_11_14_02 renamed.
+-- Contributed fix, Quest and World Fixes for 0.1.36, file 2026_11_14_02 renamed.
 -- local_banner_focus_and_grunt: native spell 1303317 requires focus 2311.
 START TRANSACTION;
 INSERT INTO gameobject_template (entry,type,displayId,name,Data0,Data1)

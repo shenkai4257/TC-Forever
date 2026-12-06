@@ -1,4 +1,4 @@
--- SIN's fix (1amcoff1n), Quest and World Fixes for 0.1.36, file 2026_11_14_04 renamed.
+-- Contributed fix, Quest and World Fixes for 0.1.36, file 2026_11_14_04 renamed.
 -- local_lakeshire_poster: mount the doorway poster on the opposite jamb.
 -- Viewed from outside looking north, left is toward increasing world Y.
 UPDATE gameobject p JOIN gameobject ref ON ref.guid=30042496 AND ref.id=60 AND ref.map=0

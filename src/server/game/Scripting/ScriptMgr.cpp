@@ -51,6 +51,7 @@
 #include "Vehicle.h"
 #include "Weather.h"
 #include "WorldPacket.h"
+#include <set>
 #include <unordered_map>
 
 // Trait which indicates whether this script type
@@ -61,6 +62,12 @@ struct is_script_database_bound
 
 template<>
 struct is_script_database_bound<SpellScriptLoader>
+    : std::true_type { };
+
+// A global loader is not bound to a spell id, but it registers like a bound one so its script
+// name is mapped to the module context which keeps the module loaded for the live scripts.
+template<>
+struct is_script_database_bound<GlobalSpellScriptLoader>
     : std::true_type { };
 
 template<>
@@ -1271,7 +1278,19 @@ private:
     if (!V) \
         return R;
 
-ScriptObject::ScriptObject(char const* name) noexcept : _name(name)
+namespace
+{
+    // Script names have to outlive the script objects which register them: a live spell or aura
+    // keeps a view of the name of the loader it was created from, and releasing a script context
+    // destroys that loader while the spells it was attached to can still be used.
+    std::string const& InternScriptName(char const* name)
+    {
+        static std::set<std::string> names;
+        return *names.insert(name).first;
+    }
+}
+
+ScriptObject::ScriptObject(char const* name) noexcept : _name(InternScriptName(name))
 {
     sScriptMgr->IncreaseScriptCount();
 }
@@ -1423,10 +1442,25 @@ void ScriptMgr::FillSpellSummary()
     UnitAI::FillAISpellInfo();
 }
 
-template<typename T, Trinity::invocable_r<T*, SpellScriptLoader const*> GetScriptFn, typename O>
-void CreateSpellOrAuraScripts(uint32 spellId, std::vector<T*>& scriptVector, GetScriptFn extractor, O* objectInvoker)
+template<typename T, typename O>
+void AddSpellOrAuraScript(std::string const& scriptName, T* script, uint32 spellId, std::vector<T*>& scriptVector, O* objectInvoker)
 {
-    SpellScriptsBounds bounds = sObjectMgr->GetSpellScriptsBounds(spellId);
+    script->_Init(scriptName, spellId);
+    if (!script->_Load(objectInvoker))
+    {
+        delete script;
+        return;
+    }
+
+    scriptVector.push_back(script);
+}
+
+template<typename T, Trinity::invocable_r<T*, SpellScriptLoader const*> GetScriptFn,
+    Trinity::invocable_r<T*, GlobalSpellScriptLoader const*> GetGlobalScriptFn, typename O>
+void CreateSpellOrAuraScripts(SpellInfo const* spellInfo, std::vector<T*>& scriptVector, GetScriptFn extractor,
+    GetGlobalScriptFn globalExtractor, O* objectInvoker)
+{
+    SpellScriptsBounds bounds = sObjectMgr->GetSpellScriptsBounds(spellInfo->Id);
     for (auto itr = bounds.first; itr != bounds.second; ++itr)
     {
         // When the script is disabled continue with the next one
@@ -1441,25 +1475,48 @@ void CreateSpellOrAuraScripts(uint32 spellId, std::vector<T*>& scriptVector, Get
         if (!script)
             continue;
 
-        script->_Init(tmpscript->GetName(), spellId);
-        if (!script->_Load(objectInvoker))
-        {
-            delete script;
-            continue;
-        }
+        AddSpellOrAuraScript(tmpscript->GetName(), script, spellInfo->Id, scriptVector, objectInvoker);
+    }
 
-        scriptVector.push_back(script);
+    // Global loaders may attach scripts to any spell, the loop is empty when none is registered.
+    for (auto const& storedLoader : SCR_REG_LST(GlobalSpellScriptLoader))
+    {
+        GlobalSpellScriptLoader const* loader = storedLoader.second.get();
+
+        // A global attachment has no database binding which could be disabled, so it is validated
+        // for this spell in the same order ObjectMgr::ValidateSpellScripts uses for a bound one and
+        // dropped when its Validate hook rejects it.
+        std::unique_ptr<T> probe(globalExtractor(loader));
+        if (!probe)
+            continue;
+
+        probe->_Init(loader->GetName(), spellInfo->Id);
+        probe->_Register();
+        if (!probe->_Validate(spellInfo))
+            continue;
+
+        T* script = globalExtractor(loader);
+        if (!script)
+            continue;
+
+        AddSpellOrAuraScript(loader->GetName(), script, spellInfo->Id, scriptVector, objectInvoker);
     }
 }
 
-void ScriptMgr::CreateSpellScripts(uint32 spellId, std::vector<SpellScript*>& scriptVector, Spell* invoker) const
+void ScriptMgr::CreateSpellScripts(SpellInfo const* spellInfo, std::vector<SpellScript*>& scriptVector, Spell* invoker) const
 {
-    CreateSpellOrAuraScripts(spellId, scriptVector, [](SpellScriptLoader const* loader) { return loader->GetSpellScript(); }, invoker);
+    CreateSpellOrAuraScripts(spellInfo, scriptVector,
+        [](SpellScriptLoader const* loader) { return loader->GetSpellScript(); },
+        [spellInfo](GlobalSpellScriptLoader const* loader) { return loader->GetSpellScript(spellInfo); },
+        invoker);
 }
 
-void ScriptMgr::CreateAuraScripts(uint32 spellId, std::vector<AuraScript*>& scriptVector, Aura* invoker) const
+void ScriptMgr::CreateAuraScripts(SpellInfo const* spellInfo, std::vector<AuraScript*>& scriptVector, Aura* invoker) const
 {
-    CreateSpellOrAuraScripts(spellId, scriptVector, [](SpellScriptLoader const* loader) { return loader->GetAuraScript(); }, invoker);
+    CreateSpellOrAuraScripts(spellInfo, scriptVector,
+        [](SpellScriptLoader const* loader) { return loader->GetAuraScript(); },
+        [spellInfo](GlobalSpellScriptLoader const* loader) { return loader->GetAuraScript(spellInfo); },
+        invoker);
 }
 
 SpellScriptLoader* ScriptMgr::GetSpellScriptLoader(uint32 scriptId)
@@ -1846,6 +1903,9 @@ bool ScriptMgr::OnAreaTrigger(Player* player, AreaTriggerEntry const* trigger, b
     ASSERT(player);
     ASSERT(trigger);
 
+    // Also for triggers without an areatrigger_scripts row: AreaTriggerScript below only knows the trigger's own script.
+    FOREACH_SCRIPT(PlayerScript)->OnAreaTrigger(player, trigger, entered);
+
     GET_SCRIPT_RET(AreaTriggerScript, sObjectMgr->GetAreaTriggerScriptId(trigger->ID), tmpscript, false);
     return entered ? tmpscript->OnTrigger(player, trigger) : tmpscript->OnExit(player, trigger);
 }
@@ -2072,6 +2132,34 @@ bool ScriptMgr::CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId
 void ScriptMgr::OnAfterReload(std::string_view command)
 {
     FOREACH_SCRIPT(WorldScript)->OnAfterReload(command);
+}
+
+void ScriptMgr::OnInstanceMapLoad(InstanceMap* map, char const* saveData)
+{
+    ASSERT(map);
+
+    FOREACH_SCRIPT(WorldScript)->OnInstanceMapLoad(map, saveData);
+}
+
+bool ScriptMgr::OnInstanceEncounterCheck(InstanceMap* map)
+{
+    ASSERT(map);
+
+    FOR_SCRIPTS(WorldScript, itr, end)
+        if (itr->second->OnInstanceEncounterCheck(map))
+            return true;
+
+    return false;
+}
+
+void ScriptMgr::OnGameEventStart(uint16 eventId)
+{
+    FOREACH_SCRIPT(WorldScript)->OnGameEventStart(eventId);
+}
+
+void ScriptMgr::OnGameEventStop(uint16 eventId)
+{
+    FOREACH_SCRIPT(WorldScript)->OnGameEventStop(eventId);
 }
 
 // Achievement
@@ -2360,6 +2448,112 @@ void ScriptMgr::OnPlayerLfgProposal(Player* player, uint32 proposalId)
     FOREACH_SCRIPT(PlayerScript)->OnLfgProposal(player, proposalId);
 }
 
+bool ScriptMgr::CanPlayerChat(Player* player, uint32 type, uint32 lang, std::string const& msg)
+{
+    bool allowed = true;
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, true)
+        if (!itr->second->OnChatAllowed(player, type, lang, msg))
+            allowed = false;
+    return allowed;
+}
+
+bool ScriptMgr::CanPlayerChat(Player* player, uint32 type, uint32 lang, std::string const& msg, Player* receiver)
+{
+    bool allowed = true;
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, true)
+        if (!itr->second->OnChatAllowed(player, type, lang, msg, receiver))
+            allowed = false;
+    return allowed;
+}
+
+bool ScriptMgr::CanPlayerChat(Player* player, uint32 type, uint32 lang, std::string const& msg, Group* group)
+{
+    bool allowed = true;
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, true)
+        if (!itr->second->OnChatAllowed(player, type, lang, msg, group))
+            allowed = false;
+    return allowed;
+}
+
+bool ScriptMgr::CanPlayerChat(Player* player, uint32 type, uint32 lang, std::string const& msg, Guild* guild)
+{
+    bool allowed = true;
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, true)
+        if (!itr->second->OnChatAllowed(player, type, lang, msg, guild))
+            allowed = false;
+    return allowed;
+}
+
+bool ScriptMgr::CanPlayerChat(Player* player, uint32 type, uint32 lang, std::string const& msg, Channel* channel)
+{
+    bool allowed = true;
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, true)
+        if (!itr->second->OnChatAllowed(player, type, lang, msg, channel))
+            allowed = false;
+    return allowed;
+}
+
+void ScriptMgr::OnPlayerItemEquip(Player* player, Item* item, uint8 bag, uint8 slot)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnItemEquip(player, item, bag, slot);
+}
+
+void ScriptMgr::OnPlayerItemUnequip(Player* player, Item* item, uint8 bag, uint8 slot)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnItemUnequip(player, item, bag, slot);
+}
+
+void ScriptMgr::OnPlayerItemAdd(Player* player, Item* item)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnItemAdd(player, item);
+}
+
+void ScriptMgr::OnPlayerTradeCompleted(Player* player, Player* trader)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnTradeCompleted(player, trader);
+}
+
+void ScriptMgr::OnPlayerMailSent(Player* player, ObjectGuid receiverGuid, ObjectGuid mailbox, std::string const& subject,
+    std::string const& body, uint64 money, uint64 cod, bool hasItems)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnMailSent(player, receiverGuid, mailbox, subject, body, money, cod, hasItems);
+}
+
+void ScriptMgr::OnPlayerLootMoney(Player* player, uint64 amount)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLootMoney(player, amount);
+}
+
+void ScriptMgr::OnPlayerQuestAbandon(Player* player, uint32 questId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnQuestAbandon(player, questId);
+}
+
+void ScriptMgr::OnPlayerLearnTalent(Player* player, uint32 talentId, uint32 spellId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLearnTalent(player, talentId, spellId);
+}
+
+void ScriptMgr::OnPlayerSkillChange(Player* player, uint32 skillId, uint16 oldValue, uint16 newValue)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnSkillChange(player, skillId, oldValue, newValue);
+}
+
+void ScriptMgr::OnPlayerLearnSpell(Player* player, uint32 spellId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLearnSpell(player, spellId);
+}
+
+void ScriptMgr::OnPlayerDiscoverTaxi(Player* player, uint32 taxiNodeId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnDiscoverTaxi(player, taxiNodeId);
+}
+
+void ScriptMgr::OnPlayerEmote(Player* player, uint32 emote)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnEmote(player, emote);
+}
+
 void ScriptMgr::OnPlayerChoiceResponse(WorldObject* object, Player* player, PlayerChoice const* choice, PlayerChoiceResponse const* response, uint16 clientIdentifier)
 {
     ASSERT(choice);
@@ -2367,6 +2561,37 @@ void ScriptMgr::OnPlayerChoiceResponse(WorldObject* object, Player* player, Play
 
     GET_SCRIPT(PlayerChoiceScript, choice->ScriptId, tmpscript);
     tmpscript->OnResponse(object, player, choice, response, clientIdentifier);
+}
+
+InventoryResult ScriptMgr::OnPlayerCanUseItem(Player const* player, ItemTemplate const* proto)
+{
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, EQUIP_ERR_OK)
+    {
+        InventoryResult result = itr->second->OnCanUseItem(player, proto);
+        if (result != EQUIP_ERR_OK)
+            return result;
+    }
+    return EQUIP_ERR_OK;
+}
+
+void ScriptMgr::OnPlayerEnterCombat(Player* player, Unit* enemy)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnEnterCombat(player, enemy);
+}
+
+void ScriptMgr::OnPlayerLeaveCombat(Player* player)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLeaveCombat(player);
+}
+
+void ScriptMgr::OnPlayerResurrect(Player* player)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnResurrect(player);
+}
+
+void ScriptMgr::OnPlayerEnvironmentalDeath(Player* player, uint8 type)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnEnvironmentalDeath(player, type);
 }
 
 // Account
@@ -2498,6 +2723,19 @@ void ScriptMgr::OnGroupMemberRoleSet(Group* group, ObjectGuid setter, ObjectGuid
 {
     ASSERT(group);
     FOREACH_SCRIPT(GroupScript)->OnMemberRoleSet(group, setter, target, oldRole, newRole);
+}
+
+void ScriptMgr::OnGroupCreate(Group* group, ObjectGuid leaderGuid)
+{
+    ASSERT(group);
+    FOREACH_SCRIPT(GroupScript)->OnCreate(group, leaderGuid);
+}
+
+void ScriptMgr::OnGroupMemberAccepted(Group* group, Player* player)
+{
+    ASSERT(group);
+    ASSERT(player);
+    FOREACH_SCRIPT(GroupScript)->OnMemberAccepted(group, player);
 }
 
 // Unit
@@ -2645,6 +2883,22 @@ AuraScript* SpellScriptLoader::GetAuraScript() const
     return nullptr;
 }
 
+GlobalSpellScriptLoader::GlobalSpellScriptLoader(char const* name) noexcept
+    : ScriptObject(name)
+{
+    ScriptRegistry<GlobalSpellScriptLoader>::Instance()->AddScript(this);
+}
+
+SpellScript* GlobalSpellScriptLoader::GetSpellScript(SpellInfo const* /*spellInfo*/) const
+{
+    return nullptr;
+}
+
+AuraScript* GlobalSpellScriptLoader::GetAuraScript(SpellInfo const* /*spellInfo*/) const
+{
+    return nullptr;
+}
+
 ServerScript::ServerScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -2736,6 +2990,23 @@ bool WorldScript::CanCreateBattleground(uint32 /*battlemasterListId*/, uint8 /*b
 }
 
 void WorldScript::OnAfterReload(std::string_view /*command*/)
+{
+}
+
+void WorldScript::OnInstanceMapLoad(InstanceMap* /*map*/, char const* /*saveData*/)
+{
+}
+
+bool WorldScript::OnInstanceEncounterCheck(InstanceMap* /*map*/)
+{
+    return false;
+}
+
+void WorldScript::OnGameEventStart(uint16 /*eventId*/)
+{
+}
+
+void WorldScript::OnGameEventStop(uint16 /*eventId*/)
 {
 }
 
@@ -3443,6 +3714,105 @@ void PlayerScript::OnLfgProposal(Player* /*player*/, uint32 /*proposalId*/)
 {
 }
 
+InventoryResult PlayerScript::OnCanUseItem(Player const* /*player*/, ItemTemplate const* /*proto*/)
+{
+    return EQUIP_ERR_OK;
+}
+
+bool PlayerScript::OnChatAllowed(Player* /*player*/, uint32 /*type*/, uint32 /*lang*/, std::string const& /*msg*/)
+{
+    return true;
+}
+
+bool PlayerScript::OnChatAllowed(Player* /*player*/, uint32 /*type*/, uint32 /*lang*/, std::string const& /*msg*/, Player* /*receiver*/)
+{
+    return true;
+}
+
+bool PlayerScript::OnChatAllowed(Player* /*player*/, uint32 /*type*/, uint32 /*lang*/, std::string const& /*msg*/, Group* /*group*/)
+{
+    return true;
+}
+
+bool PlayerScript::OnChatAllowed(Player* /*player*/, uint32 /*type*/, uint32 /*lang*/, std::string const& /*msg*/, Guild* /*guild*/)
+{
+    return true;
+}
+
+bool PlayerScript::OnChatAllowed(Player* /*player*/, uint32 /*type*/, uint32 /*lang*/, std::string const& /*msg*/, Channel* /*channel*/)
+{
+    return true;
+}
+
+void PlayerScript::OnEnterCombat(Player* /*player*/, Unit* /*enemy*/)
+{
+}
+
+void PlayerScript::OnLeaveCombat(Player* /*player*/)
+{
+}
+
+void PlayerScript::OnResurrect(Player* /*player*/)
+{
+}
+
+void PlayerScript::OnEnvironmentalDeath(Player* /*player*/, uint8 /*type*/)
+{
+}
+
+void PlayerScript::OnItemEquip(Player* /*player*/, Item* /*item*/, uint8 /*bag*/, uint8 /*slot*/)
+{
+}
+
+void PlayerScript::OnItemUnequip(Player* /*player*/, Item* /*item*/, uint8 /*bag*/, uint8 /*slot*/)
+{
+}
+
+void PlayerScript::OnItemAdd(Player* /*player*/, Item* /*item*/)
+{
+}
+
+void PlayerScript::OnTradeCompleted(Player* /*player*/, Player* /*trader*/)
+{
+}
+
+void PlayerScript::OnMailSent(Player* /*player*/, ObjectGuid /*receiverGuid*/, ObjectGuid /*mailbox*/, std::string const& /*subject*/,
+    std::string const& /*body*/, uint64 /*money*/, uint64 /*cod*/, bool /*hasItems*/)
+{
+}
+
+void PlayerScript::OnAreaTrigger(Player* /*player*/, AreaTriggerEntry const* /*trigger*/, bool /*entered*/)
+{
+}
+
+void PlayerScript::OnLootMoney(Player* /*player*/, uint64 /*amount*/)
+{
+}
+
+void PlayerScript::OnQuestAbandon(Player* /*player*/, uint32 /*questId*/)
+{
+}
+
+void PlayerScript::OnLearnTalent(Player* /*player*/, uint32 /*talentId*/, uint32 /*spellId*/)
+{
+}
+
+void PlayerScript::OnSkillChange(Player* /*player*/, uint32 /*skillId*/, uint16 /*oldValue*/, uint16 /*newValue*/)
+{
+}
+
+void PlayerScript::OnLearnSpell(Player* /*player*/, uint32 /*spellId*/)
+{
+}
+
+void PlayerScript::OnDiscoverTaxi(Player* /*player*/, uint32 /*taxiNodeId*/)
+{
+}
+
+void PlayerScript::OnEmote(Player* /*player*/, uint32 /*emote*/)
+{
+}
+
 AccountScript::AccountScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -3565,6 +3935,14 @@ void GroupScript::OnMemberRoleSet(Group* /*group*/, ObjectGuid /*setter*/, Objec
 {
 }
 
+void GroupScript::OnCreate(Group* /*group*/, ObjectGuid /*leaderGuid*/)
+{
+}
+
+void GroupScript::OnMemberAccepted(Group* /*group*/, Player* /*player*/)
+{
+}
+
 AreaTriggerEntityScript::AreaTriggerEntityScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -3673,6 +4051,7 @@ void PlayerChoiceScript::OnResponse(WorldObject* /*object*/, Player* /*player*/,
 
 // Specialize for each script type class like so:
 template class TC_GAME_API ScriptRegistry<SpellScriptLoader>;
+template class TC_GAME_API ScriptRegistry<GlobalSpellScriptLoader>;
 template class TC_GAME_API ScriptRegistry<ServerScript>;
 template class TC_GAME_API ScriptRegistry<WorldScript>;
 template class TC_GAME_API ScriptRegistry<FormulaScript>;

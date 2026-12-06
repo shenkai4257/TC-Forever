@@ -27,6 +27,7 @@ namespace GameTime
 namespace
 {
     time_t GameTime;
+    time_t LocalGameTime;
     uint32 GameMSTime;
 
     SystemTimePoint GameTimeSystemPoint;
@@ -52,6 +53,11 @@ namespace
     time_t GetGameTime()
     {
         return GameTime;
+    }
+
+    time_t GetLocalGameTime()
+    {
+        return LocalGameTime;
     }
 
     uint32 GetGameTimeMS()
@@ -116,6 +122,8 @@ namespace
         GameTimeSteadyPoint = std::chrono::steady_clock::now();
         localtime_r(&GameTime, &DateTime);
         UtcWow.SetUtcTimeFromUnixTime(GameTime);
-        Wow = UtcWow + Trinity::Timezone::GetSystemZoneOffsetAt(GameTimeSystemPoint);
+        Minutes const zoneOffset = Trinity::Timezone::GetSystemZoneOffsetAt(GameTimeSystemPoint);
+        Wow = UtcWow + zoneOffset;
+        LocalGameTime = GameTime + std::chrono::duration_cast<Seconds>(zoneOffset).count();
     }
 }

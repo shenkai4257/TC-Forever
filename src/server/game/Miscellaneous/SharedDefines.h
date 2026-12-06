@@ -3112,6 +3112,7 @@ enum Targets
     TARGET_UNIT_OWN_CRITTER                     = 150, // own battle pet from UNIT_FIELD_CRITTER
     TARGET_UNK_151                              = 151,
     TARGET_UNK_152                              = 152,
+    TARGET_UNIT_TARGET_AREA_RAID_CLASS_2        = 153, // Greater Blessings in the client data: the same area as 61 (SpellInfo.cpp)
     TOTAL_SPELL_TARGETS
 };
 
@@ -6606,7 +6607,8 @@ enum class ChatMessageResult : uint32
     NotInGroup,
     NotLeaderOrAssistant,
     RaidWarningInPartyDisabled,
-    ChannelIsReadOnly
+    ChannelIsReadOnly,
+    BlockedByScript
 };
 
 // Values from ItemPetFood (power of (value-1) used for compare with CreatureFamilyEntry.PetFoodMask

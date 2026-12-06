@@ -78,6 +78,13 @@ struct classic_boss_king_gordok : public ScriptedAI
         ClassicScriptText(SAY_AGGRO, me);
     }
 
+    void JustReachedHome() override
+    {
+        // WoW Forever: the King resetting is a tribute penalty (Dire Maul instance script)
+        if (pInstance)
+            pInstance->SetData(DATA_TRIBUTE_PENALTY, 1);
+    }
+
     void UpdateAI(uint32 diff) override
     {
         if (!UpdateVictim())

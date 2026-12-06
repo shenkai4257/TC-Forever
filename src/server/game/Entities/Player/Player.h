@@ -1829,6 +1829,7 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         bool SatisfyQuestMonth(Quest const* qInfo, bool msg) const;
         bool SatisfyQuestSeasonal(Quest const* qInfo, bool msg) const;
         bool SatisfyQuestExpansion(Quest const* qInfo, bool msg) const;
+        bool SatisfyQuestLibraryBooks(Quest const* qInfo) const;
         bool GiveQuestSourceItem(Quest const* quest);
         bool TakeQuestSourceItem(uint32 questId, bool msg);
         bool GetQuestRewardStatus(uint32 quest_id) const;
@@ -2367,7 +2368,6 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         void UpdatePowerRegen(Powers power);
         float GetPowerRegen(Powers power) const;
 
-        void SetPetSpellPower(uint32 spellPower) { SetUpdateFieldValue(m_values.ModifyValue(&Player::m_activePlayerData).ModifyValue(&UF::ActivePlayerData::PetSpellPower), spellPower); }
 
         ObjectGuid const& GetLootGUID() const { return m_playerData->LootTargetGUID; }
         void SetLootGUID(ObjectGuid const& guid) { SetUpdateFieldValue(m_values.ModifyValue(&Player::m_playerData).ModifyValue(&UF::PlayerData::LootTargetGUID), guid); }
@@ -3240,6 +3240,7 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         GuidList WhisperList;
         TimePoint m_regenInterruptTimestamp;
         TimePoint m_manaSpentTimestamp;                     // Classic 1.60: the five second rule starts when mana is paid, nothing else
+        bool m_manaRegenInterrupted = true;                 // WoW Forever: last sampled FSR state, drives the pet regen-mirror recalc
         uint32 m_graveyardTeleportId = 0;                   // graveyard of a far repop teleport, checked by the worldport ack
         uint32 m_regenTimerCount;
         float m_healthFraction;
@@ -3553,6 +3554,7 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         std::array<int32, MAX_TIMERS> m_MirrorTimer;
         uint8 m_MirrorTimerFlags;
         uint8 m_MirrorTimerFlagsLast;
+        bool m_wasSwimmingOrSubmerged;
 
         // Current teleport data
         TeleportLocation m_teleport_dest;

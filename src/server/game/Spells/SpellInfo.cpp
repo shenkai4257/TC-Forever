@@ -17,6 +17,7 @@
 
 #include "SpellInfo.h"
 #include "Battleground.h"
+#include "Config.h"
 #include "Containers.h"
 #include "Corpse.h"
 #include "DB2Stores.h"
@@ -427,6 +428,7 @@ std::array<SpellImplicitTargetInfo::StaticData, TOTAL_SPELL_TARGETS> SpellImplic
     {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_DEFAULT, TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 150 TARGET_UNIT_OWN_CRITTER
     {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_AREA,    TARGET_CHECK_ENEMY,    TARGET_DIR_NONE},        // 151
     {TARGET_OBJECT_TYPE_NONE, TARGET_REFERENCE_TYPE_NONE,   TARGET_SELECT_CATEGORY_NYI,     TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 152
+    {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_TARGET, TARGET_SELECT_CATEGORY_AREA,    TARGET_CHECK_RAID_CLASS, TARGET_DIR_NONE},      // 153 TARGET_UNIT_TARGET_AREA_RAID_CLASS_2 (as 61)
 } };
 
 SpellEffectInfo::SpellEffectInfo(): _spellInfo(nullptr), EffectIndex(EFFECT_0), Effect(SPELL_EFFECT_NONE), ApplyAuraName(AuraType(0)), ApplyAuraPeriod(0),
@@ -2716,8 +2718,9 @@ SpellCastResult SpellInfo::CheckTarget(WorldObject const* caster, WorldObject co
     if (HasAttribute(SPELL_ATTR8_ENFORCE_IN_COMBAT_RESSURECTION_LIMIT) && sWorld->getBoolConfig(CONFIG_INSTANCE_COMBAT_RES_LIMIT))
         if (Map* map = caster->GetMap())
             if (InstanceMap* iMap = map->ToInstanceMap())
+                // the charge pool lives on the instance script; without one there is nothing to enforce
                 if (InstanceScript* instance = iMap->GetInstanceScript())
-                    if (instance->GetCombatResurrectionCharges() == 0 && instance->IsEncounterInProgress())
+                    if (instance->GetCombatResurrectionCharges() == 0 && iMap->IsEncounterInProgress())
                         return SPELL_FAILED_TARGET_CANNOT_BE_RESURRECTED;
 
     return SPELL_CAST_OK;
@@ -3247,6 +3250,10 @@ void SpellInfo::_LoadSpellSpecific()
                     case SPELL_AURA_TRACK_STEALTHED:
                         return SPELL_SPECIFIC_TRACKER;
                     case SPELL_AURA_TRACK_RESOURCES:
+                        // Classic.StackResourceTracking = 1: Find Herbs, Find Minerals and Find Treasure stay on together, and alongside
+                        // one creature tracking, instead of Classic's one tracker at a time. Needs a restart.
+                        if (sConfigMgr->GetBoolDefault("Classic.StackResourceTracking", false))
+                            return SPELL_SPECIFIC_NORMAL;
                         // Forever: one tracker at a time; the dwarf racial Find Treasure (misc 6) stacks on top
                         if (effect.MiscValue == 6)
                             return SPELL_SPECIFIC_NORMAL;

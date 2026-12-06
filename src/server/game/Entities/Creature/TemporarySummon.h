@@ -35,8 +35,26 @@ enum PetEntry
     PET_GHOUL           = 26125,
 
     // Shaman pet
-    PET_SPIRIT_WOLF     = 29264
+    PET_SPIRIT_WOLF     = 29264,
+
+    // Classic 1.60 (WoW Forever) hunter talent Summon Hawk: the hawk the dive leaves for 18 s
+    PET_HUNTER_HAWK     = 264850
 };
+
+// Classic 1.60 (WoW Forever) Summon Hawk: the hunter talents that reach the hawk as they reach the tamed pet (wowsims/forever, MIT,
+// docs/evidence EV-0073, EV-0074). The hawk carries no Tamed Pet Passive for their spell modifiers to land on, so the hawk code reads them
+// off the hunter.
+enum HunterHawkTalents : uint32
+{
+    SPELL_HUNTER_HAWK_FEROCITY          = 19598,    // "+$s1% crit for your pets", 2/4/6/8/10 by rank
+    SPELL_HUNTER_HAWK_UNLEASHED_FURY    = 19616,    // "Increases the damage done by your pets and hawks by $s1%", 3/6/9/12/15 by rank
+    SPELL_HUNTER_HAWK_FOCUSED_FIRE      = 1223755   // "all damage you and your pet deal +$s1% while your pet is active", 1/2 by rank
+};
+
+// The hawk swing in the live logs was read only off hunters with Unleashed Fury 5/5 and Focused Fire 2/2 (EV-0073): the roll and the attack
+// power a point of damage per second below are those log numbers with the two talents taken out, and the talents then go on top for the
+// hunter who has them.
+constexpr float HUNTER_HAWK_LOG_TALENT_MULTIPLIER = 1.15f * 1.02f;
 
 struct SummonPropertiesEntry;
 
@@ -117,6 +135,7 @@ class TC_GAME_API Minion : public TempSummon
 
         // Shaman pet
         bool IsSpiritWolf() const { return GetEntry() == PET_SPIRIT_WOLF; } // Spirit wolf from feral spirits
+        bool IsHunterHawk() const { return GetEntry() == PET_HUNTER_HAWK; } // Classic 1.60 Summon Hawk
 
         bool IsGuardianPet() const;
 

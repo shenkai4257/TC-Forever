@@ -976,7 +976,7 @@ void WorldSocket::SendEnterEncryptedMode()
 {
     WorldPackets::Auth::EnterEncryptedMode enterEncryptedMode(_encryptKey, true);
     // Classic (1.60+) clients pick the Ed25519 public key used to verify this packet by RegionGroup
-    enterEncryptedMode.RegionGroup = sConfigMgr->GetIntDefault("Network.EnterEncryptedModeRegionGroup", 0);
+    enterEncryptedMode.RegionGroup = sConfigMgr->GetIntDefault("Network.EnterEncryptedModeRegionGroup", 8);
     SendPacketAndLogOpcode(*enterEncryptedMode.Write());
 }
 
@@ -1062,7 +1062,7 @@ void WorldSocket::HandleAuthContinuedSessionCallback(WorldPackets::Auth::AuthCon
 
     WorldPackets::Auth::EnterEncryptedMode enterEncryptedMode(_encryptKey, true);
     // Classic (1.60+) clients pick the Ed25519 public key used to verify this packet by RegionGroup
-    enterEncryptedMode.RegionGroup = sConfigMgr->GetIntDefault("Network.EnterEncryptedModeRegionGroup", 0);
+    enterEncryptedMode.RegionGroup = sConfigMgr->GetIntDefault("Network.EnterEncryptedModeRegionGroup", 8);
     SendPacketAndLogOpcode(*enterEncryptedMode.Write());
     AsyncRead(Trinity::Net::InvokeReadHandlerCallback<WorldSocket>{ .Socket = this });
 }

@@ -451,13 +451,39 @@ enum ThreshwackonatorData
     FACTION_HOSTILE         = 14
 };
 
-#define GOSSIP_ITEM_INSERT_KEY "[PH] Insert key"
+#define GOSSIP_ITEM_INSERT_KEY "Insert key."
+
+// Once it turns on its holder the robot is no longer a follower: FollowerAI::UpdateAI despawns a completed follower that is
+// not engaged, and a follower whose leader it cannot find, so a missed engage made it vanish at Gelkak and the kill (6669,
+// "Gelkak's First Mate") could not be done (Karrz1/ForeverCore#448). After the turn it fights like any hostile creature and
+// goes away only after this long out of combat; its respawn brings the template faction back.
+constexpr uint32 THRESHWACKONATOR_IDLE_DESPAWN_MS = 2 * MINUTE * IN_MILLISECONDS;
 
 struct classic_npc_threshwackonator : public FollowerAI
 {
     classic_npc_threshwackonator(Creature* creature) : FollowerAI(creature) { }
 
     void Reset() override { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_turned)
+        {
+            FollowerAI::UpdateAI(diff);
+            return;
+        }
+
+        if (me->IsEngaged())
+        {
+            _idleMs = 0;
+            UpdateVictim();
+            return;
+        }
+
+        _idleMs += diff;
+        if (_idleMs >= THRESHWACKONATOR_IDLE_DESPAWN_MS)
+            me->DespawnOrUnsummon();
+    }
 
     void MoveInLineOfSight(Unit* who) override
     {
@@ -476,11 +502,18 @@ struct classic_npc_threshwackonator : public FollowerAI
     void DoAtEnd()
     {
         me->SetFaction(FACTION_HOSTILE);
+        _turned = true;
+        _idleMs = 0;
 
-        // FollowerAI::UpdateAI despawns a completed follower that is not engaged, and AttackStart alone only picks a victim:
-        // combat would start with the first swing, after the follow timer already ran out. Put the robot in combat with its
-        // holder right away, so it stays to be killed (quest 2078, Gyromast's Revenge).
-        if (Player* holder = GetLeaderForFollower())
+        // Put the robot in combat with its holder right away (AttackStart alone only picks a victim). The leader can be missing
+        // (dead with no group member near), so the player who put the key in counts too.
+        Player* holder = GetLeaderForFollower();
+        if (!holder)
+            if (Player* starter = ObjectAccessor::GetPlayer(*me, _starterGUID))
+                if (starter->IsAlive() && me->IsWithinDistInMap(starter, 40.0f))
+                    holder = starter;
+
+        if (holder)
         {
             me->EngageWithTarget(holder);
             AttackStart(holder);
@@ -505,10 +538,16 @@ struct classic_npc_threshwackonator : public FollowerAI
         {
             CloseGossipMenuFor(player);
             ClassicScriptText(EMOTE_START, me);
+            _starterGUID = player->GetGUID();
             StartFollow(player);
         }
         return true;
     }
+
+private:
+    bool _turned = false;
+    uint32 _idleMs = 0;
+    ObjectGuid _starterGUID;
 };
 
 /*####

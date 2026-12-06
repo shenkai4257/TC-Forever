@@ -46,7 +46,7 @@ namespace DayCycle
     // it: the sky changes only at the next login. So .time day / night also put a fixed light over every area light of the
     // map (SMSG_OVERRIDE_LIGHT, the same packet scripted events use to darken a zone). Two Light.db2 records of the Forever
     // client whose LightParams have a single LightData keyframe, so they look the same at any hour: 15377 (map 2940, its
-    // global light, params 6730) is daylight, 16854 (map 2991, params 7601) is night. Found and tried in game by SIN
+    // global light, params 6730) is daylight, 16854 (map 2991, params 7601) is night. Found and tried in game by a player
     // (Personal Day and Night pack, 0.1.35).
     constexpr int32 DayLightID = 15377;
     constexpr int32 NightLightID = 16854;
@@ -87,6 +87,22 @@ namespace DayCycle
         int64 const ofDay = ((localSeconds % 86400) + 86400) % 86400;
         int64 const shown = (ofDay * int64(speed)) % 86400;
         return { int8(shown / 3600), int8(shown % 3600 / 60), NormalSpeed * float(speed) };
+    }
+
+    // The client runs the clock it is given on by itself, its date included, and moves that date on by a day every time the
+    // shown clock passes midnight: at speed 2 it would be a day ahead of the realm by the real noon, two by the next morning,
+    // and so would the calendar and the holidays it shows. So the clock is sent again whenever this number changes, with the
+    // realm's own date. It changes each time the shown clock passes midnight, the realm's own midnight included (also at
+    // speed 1, where that is the only change), and nowhere else.
+    constexpr int64 ShownDay(int64 localSeconds, uint32 speed)
+    {
+        if (speed < MinSpeed)
+            speed = MinSpeed;
+        if (speed > MaxSpeed)
+            speed = MaxSpeed;
+        int64 const ofDay = ((localSeconds % 86400) + 86400) % 86400;
+        int64 const day = (localSeconds - ofDay) / 86400;
+        return day * int64(MaxSpeed) + ofDay * int64(speed) / 86400;
     }
 }
 

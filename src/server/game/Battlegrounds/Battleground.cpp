@@ -45,6 +45,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ReputationMgr.h"
+#include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
@@ -1250,6 +1251,7 @@ void Battleground::AddOrSetPlayerToCorrectBgGroup(Player* player, Team team)
         SetBgRaid(team, group);
         group->Create(player);
         sGroupMgr->AddGroup(group);
+        sScriptMgr->OnGroupCreate(group, group->GetLeaderGUID());
         Seconds countdownMaxForBGType = Seconds(StartDelayTimes[BG_STARTING_EVENT_FIRST]  / 1000);
         if (_preparationStartTime)
             group->StartCountdown(CountdownTimerType::Pvp, countdownMaxForBGType, _preparationStartTime);

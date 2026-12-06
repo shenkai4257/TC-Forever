@@ -23,6 +23,10 @@
 #include "Creature.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "ScriptedCreature.h"
+#include "Containers.h"
+#include "CreatureGroups.h"
+#include "Log.h"
 #include "classic_dungeon_encounter_tracker.h"
 
 namespace
@@ -104,7 +108,100 @@ public:
     }
 };
 
+// Hamhock (1717). Live (11-28 capture, encounter 2758): Bloodlust (6742) at 8.8 s and again 8.6 s later, both times on one of his
+// Defias Insurgents (1715, two stand in his formation), and Chain Lightning (421) on the player at 10.0 s. His SmartAI cast
+// Bloodlust on himself; a SmartAI creature target picks dead Insurgents too, so the cast would fail once one was down. Here the
+// target is a random living Insurgent of his own formation that lacks the buff (a third Insurgent of the next pack stands 24 yd
+// off). While every living Insurgent still has the buff he waits and tries again in 2 s (af179: the fallback put two of six casts
+// on himself; live shows only Insurgents). With no Insurgent alive he buffs himself (INFERRED: no live data on a lone Hamhock).
+// Each cast is logged (scripts, INFO) with its target and result.
+enum ClassicHamhock : uint32
+{
+    NPC_HAMHOCK_DEFIAS_INSURGENT    = 1715,
+    SPELL_HAMHOCK_BLOODLUST         = 6742,
+    SPELL_HAMHOCK_CHAIN_LIGHTNING   = 421,
+
+    EVENT_HAMHOCK_BLOODLUST         = 1,
+    EVENT_HAMHOCK_CHAIN_LIGHTNING
+};
+
+constexpr float HamhockBloodlustRange = 30.0f;
+
+struct classic_npc_hamhock : public ScriptedAI
+{
+    classic_npc_hamhock(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_HAMHOCK_BLOODLUST, 8s, 10s);
+        _events.ScheduleEvent(EVENT_HAMHOCK_CHAIN_LIGHTNING, 9s, 11s);
+    }
+
+    Unit* SelectBloodlustTarget() const
+    {
+        // nullptr: every living Insurgent of his pack is still buffed
+        std::list<Creature*> insurgents;
+        me->GetCreatureListWithEntryInGrid(insurgents, NPC_HAMHOCK_DEFIAS_INSURGENT, HamhockBloodlustRange);
+        CreatureGroup* formation = me->GetFormation();
+        std::erase_if(insurgents, [formation](Creature* c) { return !c->IsAlive() || (formation && !formation->HasMember(c)); });
+        if (insurgents.empty())
+            return me->HasAura(SPELL_HAMHOCK_BLOODLUST) ? nullptr : me;
+        std::erase_if(insurgents, [](Creature const* c) { return c->HasAura(SPELL_HAMHOCK_BLOODLUST); });
+        if (insurgents.empty())
+            return nullptr;
+        return Trinity::Containers::SelectRandomContainerElement(insurgents);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_HAMHOCK_BLOODLUST:
+                {
+                    Unit* target = SelectBloodlustTarget();
+                    if (!target)
+                    {
+                        _events.Repeat(2s);
+                        break;
+                    }
+                    SpellCastResult const result = DoCast(target, SPELL_HAMHOCK_BLOODLUST);
+                    TC_LOG_INFO("scripts", "[hamhock] {} casts Bloodlust {} on {} {}: result {}", me->GetGUID().ToString(), SPELL_HAMHOCK_BLOODLUST,
+                        target->GetName(), target->GetGUID().ToString(), uint32(result));
+                    _events.Repeat(8s, 10s);
+                    break;
+                }
+                case EVENT_HAMHOCK_CHAIN_LIGHTNING:
+                    DoCastVictim(SPELL_HAMHOCK_CHAIN_LIGHTNING);
+                    _events.Repeat(12s, 19s);
+                    break;
+                default:
+                    break;
+            }
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
 void AddSC_classic_instance_the_stockade()
 {
     new classic_instance_the_stockade();
+    RegisterCreatureAI(classic_npc_hamhock);
 }

@@ -1,5 +1,5 @@
 -- Whispering Horror (260396, Forever elite at the Shadowvale crypt, Tirisfal; drops Whispering Horror Residue for quest 95328):
--- one at a time instead of nine (duplicates found by SIN).
+-- one at a time instead of nine (duplicates found by a player).
 -- Two imports each placed it on the same map pins: 46000004-46000007 (quest giver spawns, already moved down to the crypt floor
 -- by 2026_11_03_40, where the sniffed camp mobs stand at z 108) and 26039600-26039604 (the AnoCore port in 2026_11_05_99, the
 -- same spots but on the hill 50-100 yd above the crypt). So nine Horrors were up at once, five of them above the camp.

@@ -101,7 +101,9 @@ public:
     ObjectGuid GetGuidData(uint32 type) const override;
 
     ClassicGnomereganBombFace* GetBombFaces();
-    void DoActivateBombFace(uint8 index);
+    // caster set: Thermaplugg lights the face with its own Activate Bomb NN (phase one) or NNB (phase two) spell, as on live;
+    // without one (the encounter's start) the face is opened directly
+    void DoActivateBombFace(uint8 index, Unit* caster = nullptr, bool phaseTwo = false);
     void DoDeactivateBombFace(uint8 index);
 
 private:

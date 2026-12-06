@@ -46,6 +46,13 @@
 // Fel Ancient stands behind Prismatic Doors (555247). Live opens them through Grindle Firespark, who has no spawn in our
 // data, so the doors open when the three bosses of the city squares (Arcane Anomaly, Arcanic Enigma, Unstable Sentinel) are
 // dead (INFERRED).
+//
+// Lyn the Ignored is the hidden boss (ForeverDB.net SpecialQuests "lyn-the-ignored"): she has no standing spawn and appears when a
+// player burns the Tome of Dalaran (275989) in the Summoning Circle (665209). The tome's use needs the Ritual Circle aura
+// (1303315, client PlayerCondition 159724 on the item); live gives it server-side, so here every player within
+// CodRitualCircleRadius of the circle gets it, and loses it on stepping out. The tome casts Ritual burn (1303304), whose first
+// effect sends event 105218 (client SpellEffect 1329296): ProcessEvent summons Lyn on the circle, once per instance until she is
+// dead. The radius, Lyn's spot (her old standing spawn) and her corpse time are INFERRED.
 
 #include "WorldSession.h"
 #include "ScriptMgr.h"
@@ -62,6 +69,7 @@
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "TemporarySummon.h"
+#include "Containers.h"
 #include "classic_dungeon_encounter_tracker.h"
 #include <vector>
 
@@ -92,8 +100,11 @@ enum ClassicCityOfDalaranCreatures : uint32
     NPC_COD_SHADE = 246020,
     NPC_COD_LYN = 247032,
     NPC_COD_ATREXIS = 247126,
-    NPC_COD_ARCANE_MANALING = 246890,   // the live Summon Manaling creature 269467 has no template; this is the dungeon's own Arcane Manaling
-    NPC_COD_RISEN_TERROR = 255065       // Raise Dead adds: the sewer undead of the same dungeon (INFERRED)
+    NPC_COD_ARCANE_MANALING = 269467,   // live: Summon Manaling (1304455) summons two of them
+    NPC_COD_SKELETON = 269133,          // live: Atrexis's Raise Dead (1303266) summons two of them
+    NPC_COD_RISEN_TERROR = 255065       // Lyn's Raise Dead adds: the sewer undead of the same dungeon (INFERRED, no live pull of her)
+    // The summons are made here, not by casting the live summon spells: they go through SummonProperties 61 (an ally summon),
+    // and the adds made here are the ones the cap, the despawn on death and the join-the-fight count.
 };
 
 enum ClassicCityOfDalaranObjects : uint32
@@ -103,7 +114,8 @@ enum ClassicCityOfDalaranObjects : uint32
     GO_COD_SEWER_GRATE = 656283,
     GO_COD_PORTAL_TO_PARLOR = 656243,
     GO_COD_PORTAL_FROM_PARLOR = 656320,
-    GO_COD_CITY_DOOR = 665036
+    GO_COD_CITY_DOOR = 665036,
+    GO_COD_SUMMONING_CIRCLE = 665209
 };
 
 enum ClassicCityOfDalaranItems : uint32
@@ -125,7 +137,7 @@ enum ClassicCityOfDalaranSpells : uint32
     SPELL_COD_FOCAL_BLAST = 1241501,        // live spell; its area trigger is server-side, so it is cast for the look only
     SPELL_COD_MANAMORPH = 1240869,
     SPELL_COD_SILENCE = 8988,               // live id: 15 yd around the caster
-    SPELL_COD_SUMMON_MANALING = 1304455,    // cast for the look; its creature 269467 has no template
+    SPELL_COD_SUMMON_MANALING = 1304455,    // not cast: the Manalings are summoned by the script (NPC_COD_ARCANE_MANALING)
     SPELL_COD_ARCING_SMASH = 16169,
     SPELL_COD_MALFUNCTION_PULSE = 1241325,  // the 25 yd Arcane Explosion live Malfunction (1241329) fires every 2 s
     SPELL_COD_ENTANGLE = 1240688,           // live id: root + damage over time on everyone within 15 yd
@@ -138,13 +150,20 @@ enum ClassicCityOfDalaranSpells : uint32
     SPELL_COD_MASS_POLYMORPH = 1303598,
     SPELL_COD_EVOCATION = 1303599,
     SPELL_COD_ARCANE_EXPLOSION = 1304398,   // live: the Shade's 10 yd blast
-    SPELL_COD_SLOW = 1303350                // live: the Shade slows everyone within 20 yd
+    SPELL_COD_SLOW = 1303350,               // live: the Shade slows everyone within 20 yd
+    SPELL_COD_RITUAL_CIRCLE = 1303315,      // dummy aura the Tome of Dalaran's use needs (PlayerCondition 159724)
+    SPELL_COD_BOUNDING_MANA_HIT = 1241523   // live: the sphere's hit, damage and a silence
 };
+
+constexpr uint32 EVENT_COD_RITUAL_BURN = 105218;    // Ritual burn (1303304) effect 0, Send Event
 
 // INFERRED landing spots (no sniff): on the navmesh, each one checked with dungeon_reach_check
 constexpr Position CodSewerLanding = { 309.8f, 384.0f, 67.5f, 3.90f };
 constexpr Position CodParlorLanding = { 440.0f, 360.0f, 294.0f, 6.05f };
 constexpr Position CodParlorExitLanding = { 424.0f, 372.0f, 129.1f, 3.80f };
+constexpr Position CodLynSummon = { 226.93f, 175.73f, 59.29f, 0.0f };   // her old standing spawn, 4 yd from the circle (INFERRED)
+constexpr float CodRitualCircleRadius = 5.0f;       // INFERRED: the circle model is small (scale 0.5)
+constexpr uint32 CodRitualCircleCheckMs = 1000;
 
 constexpr float CodGrateKeyRange = 40.0f;
 constexpr float CodShadeRoomRadius = 32.0f;         // the Parlor is about 48 x 41 yd; leaving it resets the Shade (guides)
@@ -221,11 +240,16 @@ public:
         ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicCityOfDalaranBossEntries };
         std::vector<ObjectGuid> _felAncientDoors;
         std::vector<ObjectGuid> _cityDoors;
+        ObjectGuid _summoningCircle;
+        ObjectGuid _lyn;
+        uint32 _ritualCircleCheck = 0;
 
         void OnCreatureCreate(Creature* creature) override
         {
             InstanceScript::OnCreatureCreate(creature);
             _encounterTracker.OnCreatureCreate(creature);
+            if (creature->GetEntry() == NPC_COD_LYN)
+                _lyn = creature->GetGUID();
         }
 
         void OnCreatureRemove(Creature* creature) override
@@ -241,7 +265,9 @@ public:
             // cannot find it yet: a door made while its bosses are already dead (a respawn, or the grid loading after a restart) was
             // never opened. The city door is opened here on the object itself; a Prismatic Door cannot be deleted in the middle of
             // being added, so Update() removes it on the next map tick.
-            if (go->GetEntry() == GO_COD_PRISMATIC_DOOR_FEL_ANCIENT)
+            if (go->GetEntry() == GO_COD_SUMMONING_CIRCLE)
+                _summoningCircle = go->GetGUID();
+            else if (go->GetEntry() == GO_COD_PRISMATIC_DOOR_FEL_ANCIENT)
                 _felAncientDoors.push_back(go->GetGUID());
             else if (go->GetEntry() == GO_COD_CITY_DOOR)
             {
@@ -261,6 +287,46 @@ public:
             _encounterTracker.Update(diff);
             if (!_felAncientDoors.empty() && SquareBossesDone())
                 UpdateFelAncientDoors();
+            _ritualCircleCheck += diff;
+            if (_ritualCircleCheck >= CodRitualCircleCheckMs)
+            {
+                _ritualCircleCheck = 0;
+                UpdateRitualCircle();
+            }
+        }
+
+        // Players standing in the Summoning Circle carry the Ritual Circle aura, which lets them use the Tome of Dalaran.
+        void UpdateRitualCircle()
+        {
+            GameObject* circle = _summoningCircle.IsEmpty() ? nullptr : instance->GetGameObject(_summoningCircle);
+            for (MapReference const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player)
+                    continue;
+                bool const inCircle = circle && player->IsAlive() && player->GetExactDist(circle) <= CodRitualCircleRadius;
+                if (inCircle && !player->HasAura(SPELL_COD_RITUAL_CIRCLE))
+                    player->CastSpell(player, SPELL_COD_RITUAL_CIRCLE, true);
+                else if (!inCircle && player->HasAura(SPELL_COD_RITUAL_CIRCLE))
+                    player->RemoveAurasDueToSpell(SPELL_COD_RITUAL_CIRCLE);
+            }
+        }
+
+        void OnPlayerLeave(Player* player) override
+        {
+            InstanceScript::OnPlayerLeave(player);
+            player->RemoveAurasDueToSpell(SPELL_COD_RITUAL_CIRCLE);
+        }
+
+        // Ritual burn: Lyn the Ignored rises on the circle, unless she is already up or dead in this instance.
+        void ProcessEvent(WorldObject* /*obj*/, uint32 eventId, WorldObject* /*invoker*/) override
+        {
+            if (eventId != EVENT_COD_RITUAL_BURN || GetBossState(CCOD_ENC_LYN) == DONE)
+                return;
+            if (Creature* lyn = _lyn.IsEmpty() ? nullptr : instance->GetCreature(_lyn))
+                if (lyn->IsAlive())
+                    return;
+            instance->SummonCreature(NPC_COD_LYN, CodLynSummon);
         }
 
         bool SetBossState(uint32 id, EncounterState state) override
@@ -275,11 +341,12 @@ public:
             return true;
         }
 
-        // The round door at the top of the sewer hill (665036) leads from the Underbelly up to the city: it opens once both sewer
-        // bosses, Atrexis and Lyn, are dead (INFERRED: no live data on what opens it; the guides do the sewers first).
+        // The round door at the top of the sewer hill (665036) leads from the Underbelly up to the city: it opens once Atrexis is
+        // dead (INFERRED: no live data on what opens it; the guides do the sewers first). Lyn is optional: she only comes when
+        // summoned, so she does not hold the door.
         bool SewerBossesDone() const
         {
-            return GetBossState(CCOD_ENC_ATREXIS) == DONE && GetBossState(CCOD_ENC_LYN) == DONE;
+            return GetBossState(CCOD_ENC_ATREXIS) == DONE;
         }
 
         void UpdateCityDoors()
@@ -336,11 +403,13 @@ struct classic_boss_cod_atrexis : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EV_STRIKE, 5s);           // INFERRED timers: live a pull has 5 Thrash, 4 Strike, 2 Raise Dead,
-        _events.ScheduleEvent(EV_DISARM, 15s);          // 1 Disarm and 1 Unholy Frenzy
-        _events.ScheduleEvent(EV_THRASH, 4s);
-        _events.ScheduleEvent(EV_FRENZY, 20s);
-        _events.ScheduleEvent(EV_RAISE_DEAD, 10s);
+        // live timers (Karrz's 11-29 sniff, two pulls of 27 and 30 s): Raise Dead at 5 s and every 15.7 s, Strike from 7 s every
+        // 2.4-4.9 s, Thrash from 7 s every 3.6-4.9 s, Unholy Frenzy on a Skeleton at 10.7 s and 13.4 s later, Disarm at 15.5 s
+        _events.ScheduleEvent(EV_RAISE_DEAD, 5s);
+        _events.ScheduleEvent(EV_STRIKE, 7s);
+        _events.ScheduleEvent(EV_THRASH, 7500ms);
+        _events.ScheduleEvent(EV_FRENZY, 10700ms);
+        _events.ScheduleEvent(EV_DISARM, 15500ms);
     }
 
     void JustSummoned(Creature* summon) override { _summons.Summon(summon); }
@@ -358,20 +427,31 @@ struct classic_boss_cod_atrexis : public ScriptedAI
         {
             switch (ev)
             {
-                case EV_STRIKE: DoCastVictim(SPELL_COD_STRIKE); _events.Repeat(10s, 12s); break;
-                case EV_DISARM: DoCastVictim(SPELL_COD_DISARM); _events.Repeat(45s, 50s); break;
-                case EV_THRASH: DoCastSelf(SPELL_COD_THRASH); _events.Repeat(8s, 10s); break;
-                case EV_FRENZY: DoCastSelf(SPELL_COD_UNHOLY_FRENZY); _events.Repeat(45s, 50s); break;
+                case EV_STRIKE: DoCastVictim(SPELL_COD_STRIKE); _events.Repeat(2400ms, 4900ms); break;
+                case EV_DISARM: DoCastVictim(SPELL_COD_DISARM); _events.Repeat(45s, 50s); break;   // repeat INFERRED: a pull is over by 30 s
+                case EV_THRASH: DoCastSelf(SPELL_COD_THRASH); _events.Repeat(3600ms, 4900ms); break;
+                case EV_FRENZY:
+                {
+                    // live: on one of his Skeletons, not on himself
+                    std::vector<Creature*> skeletons;
+                    for (ObjectGuid const& guid : _summons)
+                        if (Creature* add = ObjectAccessor::GetCreature(*me, guid); add && add->IsAlive())
+                            skeletons.push_back(add);
+                    if (!skeletons.empty())
+                        DoCast(Trinity::Containers::SelectRandomContainerElement(skeletons), SPELL_COD_UNHOLY_FRENZY);
+                    _events.Repeat(13400ms);
+                    break;
+                }
                 case EV_RAISE_DEAD:
                     if (_raised < MaxRaised)
                     {
                         for (int i = 0; i < 2 && _raised < MaxRaised; ++i, ++_raised)
                         {
                             Position pos = me->GetRandomNearPosition(6.0f);
-                            CodAddJoins(me, me->SummonCreature(NPC_COD_RISEN_TERROR, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10s));
+                            CodAddJoins(me, me->SummonCreature(NPC_COD_SKELETON, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10s));
                         }
                     }
-                    _events.Repeat(25s, 28s);
+                    _events.Repeat(15700ms);
                     break;
                 default: break;
             }
@@ -464,8 +544,8 @@ struct classic_boss_cod_arcane_anomaly : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EV_BOLT, 6s);             // INFERRED timers: live a pull has 2 Arcane Bolts and 2 Focal Blasts
-        _events.ScheduleEvent(EV_FOCAL_BLAST, 15s);
+        _events.ScheduleEvent(EV_BOLT, 7s);             // live (11-29 sniff, 44 s pull): Arcane Bolt at 7 s, every 13.4-19.6 s;
+        _events.ScheduleEvent(EV_FOCAL_BLAST, 10600ms); // Focal Blast at 10.6 s and 19.6 s later
     }
 
     void UpdateAI(uint32 diff) override
@@ -482,7 +562,7 @@ struct classic_boss_cod_arcane_anomaly : public ScriptedAI
                     if (_ticks == 0)
                         if (Unit* victim = me->GetVictim())
                             CodHit(me, victim, SPELL_COD_ARCANE_BOLT, BoltDamage);
-                    _events.Repeat(20s, 25s);
+                    _events.Repeat(13400ms, 19600ms);
                     break;
                 case EV_FOCAL_BLAST:
                 {
@@ -498,7 +578,7 @@ struct classic_boss_cod_arcane_anomaly : public ScriptedAI
                     DoCastSelf(SPELL_COD_FOCAL_BLAST, true);
                     _ticks = 6;
                     _events.ScheduleEvent(EV_FOCAL_TICK, 500ms);
-                    _events.Repeat(18s, 22s);
+                    _events.Repeat(19600ms);
                     break;
                 }
                 case EV_FOCAL_TICK:
@@ -542,7 +622,7 @@ struct classic_boss_cod_arcanic_enigma : public ScriptedAI
     classic_boss_cod_arcanic_enigma(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
 
     enum : uint32 { EV_MANAMORPH = 1, EV_SILENCE, EV_MANALING };
-    static constexpr uint32 MaxManalings = 8;       // live: 2 Manalings a cast, 4 casts a pull
+    static constexpr uint32 MaxManalings = 10;      // live: 2 Manalings a cast, 5 casts in an 86 s pull
 
     void Reset() override
     {
@@ -554,9 +634,9 @@ struct classic_boss_cod_arcanic_enigma : public ScriptedAI
     void JustEngagedWith(Unit* /*who*/) override
     {
         me->CallForHelp(20.0f);                     // the two Mana Phantoms next to it
-        _events.ScheduleEvent(EV_MANAMORPH, 8s);    // INFERRED timers: live a pull has 4 Manamorph, 4 Summon Manaling, 2 Silence
-        _events.ScheduleEvent(EV_SILENCE, 12s);
-        _events.ScheduleEvent(EV_MANALING, 10s);
+        _events.ScheduleEvent(EV_SILENCE, 5500ms);  // live (11-29 sniff, two pulls): Silence at 5-6 s, every 37 s; Summon Manaling
+        _events.ScheduleEvent(EV_MANALING, 11s);    // at 11 s, every 15.7-16.1 s; Manamorph at 11 s, every 16.9-19.5 s
+        _events.ScheduleEvent(EV_MANAMORPH, 11s);
     }
 
     void JustSummoned(Creature* summon) override { _summons.Summon(summon); }
@@ -579,20 +659,19 @@ struct classic_boss_cod_arcanic_enigma : public ScriptedAI
                         DoCast(target, SPELL_COD_MANAMORPH);
                     else
                         DoCastVictim(SPELL_COD_MANAMORPH);
-                    _events.Repeat(15s, 18s);
+                    _events.Repeat(16900ms, 19500ms);
                     break;
                 case EV_SILENCE:
                     DoCastSelf(SPELL_COD_SILENCE, true);    // 15 yd around it: ranged players can stay out
-                    _events.Repeat(30s, 35s);
+                    _events.Repeat(36700ms, 37500ms);
                     break;
                 case EV_MANALING:
-                    DoCastSelf(SPELL_COD_SUMMON_MANALING, true);
                     for (int i = 0; i < 2 && _manalings < MaxManalings; ++i, ++_manalings)
                     {
                         Position pos = me->GetRandomNearPosition(5.0f);
                         CodAddJoins(me, me->SummonCreature(NPC_COD_ARCANE_MANALING, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10s));
                     }
-                    _events.Repeat(14s, 16s);
+                    _events.Repeat(15700ms, 16100ms);
                     break;
                 default: break;
             }
@@ -612,7 +691,7 @@ struct classic_boss_cod_unstable_sentinel : public ScriptedAI
     classic_boss_cod_unstable_sentinel(Creature* creature) : ScriptedAI(creature) { }
 
     enum : uint32 { EV_SMASH = 1, EV_MALFUNCTION, EV_MALFUNCTION_START, EV_MALFUNCTION_PULSE };
-    static constexpr uint32 Pulses = 5;                // INFERRED; live pulses every 2 s, 25 yd (the guides' range)
+    static constexpr uint32 Pulses = 3;                // live: 3 pulses 2 s apart, the first 4 s after Malfunction begins; 25 yd
 
     void Reset() override
     {
@@ -622,8 +701,8 @@ struct classic_boss_cod_unstable_sentinel : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EV_SMASH, 6s);            // INFERRED timers: live a pull has 6 Arcing Smash and 3 Malfunction
-        _events.ScheduleEvent(EV_MALFUNCTION, 18s);
+        _events.ScheduleEvent(EV_SMASH, 5s);            // live (11-29 sniff, two pulls): Arcing Smash from 5-6 s, every 11-16 s;
+        _events.ScheduleEvent(EV_MALFUNCTION, 11s);     // Malfunction at 11 s, every 25.6-28.1 s
     }
 
     void UpdateAI(uint32 diff) override
@@ -639,18 +718,18 @@ struct classic_boss_cod_unstable_sentinel : public ScriptedAI
                 case EV_SMASH:
                     if (_pulses == 0 && !me->HasUnitState(UNIT_STATE_CASTING))
                         DoCastVictim(SPELL_COD_ARCING_SMASH);
-                    _events.Repeat(11s, 14s);
+                    _events.Repeat(11s, 16s);
                     break;
                 case EV_MALFUNCTION:
                     me->TextEmote("Unstable Sentinel begins to malfunction!", nullptr, true);
-                    _events.ScheduleEvent(EV_MALFUNCTION_START, 2s);    // the window to stun it
-                    _events.Repeat(22s, 26s);
+                    _events.ScheduleEvent(EV_MALFUNCTION_START, 2s);    // the window to stun it: live Malfunction's 2 s cast
+                    _events.Repeat(25600ms, 28100ms);
                     break;
                 case EV_MALFUNCTION_START:
                     if (!me->HasUnitState(UNIT_STATE_STUNNED))
                     {
                         _pulses = Pulses;
-                        _events.ScheduleEvent(EV_MALFUNCTION_PULSE, 0s);
+                        _events.ScheduleEvent(EV_MALFUNCTION_PULSE, 2s);
                     }
                     break;
                 case EV_MALFUNCTION_PULSE:
@@ -684,8 +763,8 @@ struct classic_boss_cod_mana_devourer : public ScriptedAI
     void JustEngagedWith(Unit* /*who*/) override
     {
         me->CallForHelp(35.0f);                     // guides: clear the room first
-        _events.ScheduleEvent(EV_DRAIN, 5s);        // INFERRED timers: live a pull has 4 Drain Vitality and 2 Debilitate
-        _events.ScheduleEvent(EV_DEBILITATE, 15s);
+        _events.ScheduleEvent(EV_DRAIN, 6s);        // live (11-29 sniff, 68 s pull): Drain Vitality at 6 s, every 10.2-15.8 s;
+        _events.ScheduleEvent(EV_DEBILITATE, 20600ms);  // Debilitate (2 s cast) at 20.6 s, every 17.1 s
     }
 
     void UpdateAI(uint32 diff) override
@@ -700,10 +779,10 @@ struct classic_boss_cod_mana_devourer : public ScriptedAI
         {
             switch (ev)
             {
-                case EV_DRAIN: DoCastVictim(SPELL_COD_DRAIN_VITALITY); _events.Repeat(15s, 18s); break;
+                case EV_DRAIN: DoCastVictim(SPELL_COD_DRAIN_VITALITY); _events.Repeat(10200ms, 15800ms); break;
                 case EV_DEBILITATE:
                     DoCastSelf(SPELL_COD_DEBILITATE);
-                    _events.Repeat(30s, 35s);
+                    _events.Repeat(17100ms);
                     break;
                 default: break;
             }
@@ -735,9 +814,9 @@ struct classic_boss_cod_fel_ancient : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EV_TRAMPLE, 8s);          // INFERRED timers: live a pull has 3 Trample, 3 Entangle, 3 Fel Timbers
-        _events.ScheduleEvent(EV_ENTANGLE, 12s);
-        _events.ScheduleEvent(EV_FEL_TIMBERS, 10s);
+        _events.ScheduleEvent(EV_ENTANGLE, 5300ms);     // live (11-29 sniff, 78 s pull): Entangle at 5.3 s, every 15.8-15.9 s;
+        _events.ScheduleEvent(EV_TRAMPLE, 10100ms);     // Trample at 10.1 s, every 11-12.3 s; Fel Timbers (two pools) at
+        _events.ScheduleEvent(EV_FEL_TIMBERS, 15s);     // 15 s, every 25.7 s
         _events.ScheduleEvent(EV_POOL_TICK, 1s);
     }
 
@@ -753,11 +832,11 @@ struct classic_boss_cod_fel_ancient : public ScriptedAI
             {
                 case EV_TRAMPLE:
                     DoCastSelf(SPELL_COD_TRAMPLE, true);
-                    _events.Repeat(20s, 24s);
+                    _events.Repeat(11s, 12300ms);
                     break;
                 case EV_ENTANGLE:
                     DoCastSelf(SPELL_COD_ENTANGLE, true);
-                    _events.Repeat(20s, 24s);
+                    _events.Repeat(15800ms, 15900ms);
                     break;
                 case EV_FEL_TIMBERS:
                     DoCastSelf(SPELL_COD_FEL_TIMBERS, true);
@@ -769,7 +848,7 @@ struct classic_boss_cod_fel_ancient : public ScriptedAI
                                 PoolDuration);
                             _pools.push_back({ pos, uint32(PoolDuration.count()) });
                         }
-                    _events.Repeat(25s, 28s);
+                    _events.Repeat(25700ms);
                     break;
                 case EV_POOL_TICK:
                     for (Pool& pool : _pools)
@@ -791,30 +870,37 @@ private:
     std::vector<Pool> _pools;
 };
 
-// Shade of the Archmage (Purple Parlor, last boss): Arcane Bolt on the tank, Bounding Mana: a sphere goes out to a player and
-// back, then Arcane Explosion hits everyone within 10 yd of it (live spell radius; the guides say 20); Slow on everyone
-// within 20 yd; when its mana runs out it casts Mass Polymorph on the group and Evocation, then the cycle starts again.
-// Leaving the room resets it.
+// Shade of the Archmage (Purple Parlor, last boss): Arcane Bolt on the tank, Bounding Mana: a sphere that hits a player (damage
+// and a silence), Arcane Explosion on everyone within 10 yd of it (live spell radius; the guides say 20) on its own clock, Slow
+// on everyone within 20 yd; when its mana runs out it casts Mass Polymorph on the group and Evocation, then the cycle starts
+// again. Leaving the room resets it.
 struct classic_boss_cod_shade_of_the_archmage : public ScriptedAI
 {
     classic_boss_cod_shade_of_the_archmage(Creature* creature) : ScriptedAI(creature) { }
 
-    enum : uint32 { EV_BOLT = 1, EV_BOUNDING_MANA, EV_EXPLOSION, EV_OUT_OF_MANA, EV_EVOCATION, EV_LEASH, EV_LONE_EXPLOSION, EV_SLOW };
-    static constexpr int32 BoltDamage = 600;            // INFERRED
-    static constexpr Seconds ManaCycle = 50s;           // INFERRED: how long its mana lasts
+    enum : uint32 { EV_BOLT = 1, EV_BOUNDING_MANA, EV_SPHERE_HIT, EV_EXPLOSION, EV_OUT_OF_MANA, EV_EVOCATION, EV_LEASH, EV_SLOW };
+    // INFERRED: the Anomaly's 500 (guides) scaled by the two bolts' client base points (1241506: 17, 1240682: 46.2)
+    static constexpr int32 BoltDamage = 190;
+    static constexpr int32 SphereDamage = 300;          // INFERRED
+    static constexpr Seconds ManaCycle = 45s;           // live: Mass Polymorph at 45-46 s in both pulls; later cycles INFERRED
 
     void Reset() override
     {
         _events.Reset();
         _polymorphing = false;
+        _sphereTarget.Clear();
     }
 
+    // live (Karrz's 11-29 sniff, pulls of 86 and 67 s): Arcane Bolt from the pull on, back to back (1.5 s cast, 2.4 s apart);
+    // Bounding Mana (2 s cast) at 12.2 s, every 23.1-24.3 s, its sphere hitting the target as the cast ends; Arcane Explosion at
+    // 6 or 19.5 s, every 11-20.7 s, on its own clock; Slow at 20.7 s, every 30.5-34.1 s; Mass Polymorph at 45-46 s, Evocation
+    // 2.4 s after it.
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EV_BOLT, 3s);             // INFERRED timers: live a pull has 19 Arcane Bolts, 5 Arcane Explosions,
-        _events.ScheduleEvent(EV_BOUNDING_MANA, 12s);   // 3 Bounding Mana, 2 Slow, 1 Mass Polymorph and 1 Evocation
-        _events.ScheduleEvent(EV_LONE_EXPLOSION, 25s);
-        _events.ScheduleEvent(EV_SLOW, 18s);
+        _events.ScheduleEvent(EV_BOLT, 0s);
+        _events.ScheduleEvent(EV_BOUNDING_MANA, 12200ms);
+        _events.ScheduleEvent(EV_EXPLOSION, 6s, 19500ms);
+        _events.ScheduleEvent(EV_SLOW, 20700ms);
         _events.ScheduleEvent(EV_OUT_OF_MANA, ManaCycle);
         _events.ScheduleEvent(EV_LEASH, 2s);
     }
@@ -824,6 +910,8 @@ struct classic_boss_cod_shade_of_the_archmage : public ScriptedAI
         if (!UpdateVictim())
             return;
         _events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
 
         while (uint32 ev = _events.ExecuteEvent())
         {
@@ -841,35 +929,38 @@ struct classic_boss_cod_shade_of_the_archmage : public ScriptedAI
                     if (!_polymorphing)
                         if (Unit* victim = me->GetVictim())
                             CodHit(me, victim, SPELL_COD_SHADE_ARCANE_BOLT, BoltDamage);
-                    _events.Repeat(4s, 5s);
+                    _events.Repeat(2400ms, 2500ms);
                     break;
                 case EV_BOUNDING_MANA:
                     if (!_polymorphing)
-                    {
                         if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                            me->CastSpell(target, SPELL_COD_BOUNDING_MANA, true);
-                        _events.ScheduleEvent(EV_EXPLOSION, 6s);   // INFERRED: the sphere's trip out and back
-                    }
-                    _events.Repeat(25s, 30s);
+                        {
+                            me->CastSpell(target, SPELL_COD_BOUNDING_MANA, false);
+                            _sphereTarget = target->GetGUID();
+                            _events.ScheduleEvent(EV_SPHERE_HIT, 2s);   // as the cast ends (live 1241523 lands 0-1 s after it)
+                        }
+                    _events.Repeat(23100ms, 24300ms);
+                    break;
+                case EV_SPHERE_HIT:
+                    if (Unit* target = ObjectAccessor::GetUnit(*me, _sphereTarget); target && target->IsAlive())
+                        CodHit(me, target, SPELL_COD_BOUNDING_MANA_HIT, SphereDamage);
+                    _sphereTarget.Clear();
                     break;
                 case EV_EXPLOSION:
-                    DoCastSelf(SPELL_COD_ARCANE_EXPLOSION, true);
-                    break;
-                case EV_LONE_EXPLOSION:                     // live casts more explosions than spheres (5 to 3 a pull)
                     if (!_polymorphing)
                         DoCastSelf(SPELL_COD_ARCANE_EXPLOSION, true);
-                    _events.Repeat(35s, 40s);
+                    _events.Repeat(11s, 20700ms);
                     break;
                 case EV_SLOW:
                     if (!_polymorphing)
                         DoCastSelf(SPELL_COD_SLOW, true);
-                    _events.Repeat(40s, 45s);
+                    _events.Repeat(30500ms, 34100ms);
                     break;
                 case EV_OUT_OF_MANA:
                     _polymorphing = true;
                     me->TextEmote("Shade of the Archmage is out of mana!", nullptr, true);
-                    DoCastSelf(SPELL_COD_MASS_POLYMORPH, true);
-                    _events.ScheduleEvent(EV_EVOCATION, 1s);
+                    DoCastSelf(SPELL_COD_MASS_POLYMORPH);
+                    _events.ScheduleEvent(EV_EVOCATION, 2400ms);
                     break;
                 case EV_EVOCATION:
                     DoCastSelf(SPELL_COD_EVOCATION);
@@ -884,6 +975,7 @@ struct classic_boss_cod_shade_of_the_archmage : public ScriptedAI
 private:
     EventMap _events;
     bool _polymorphing = false;
+    ObjectGuid _sphereTarget;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -944,7 +1036,7 @@ struct classic_go_cod_portal_to_parlor : public GameObjectAI
     }
 };
 
-// The round door from the sewers up to the city (665036): says why it is shut until Atrexis and Lyn are dead.
+// The round door from the sewers up to the city (665036): says why it is shut until Atrexis is dead.
 struct classic_go_cod_city_door : public GameObjectAI
 {
     classic_go_cod_city_door(GameObject* go) : GameObjectAI(go) { }
@@ -954,12 +1046,12 @@ struct classic_go_cod_city_door : public GameObjectAI
         if (me->GetGoState() == GO_STATE_ACTIVE)
             return true;                // already open
         InstanceScript* instance = me->GetInstanceScript();
-        bool const done = instance && instance->GetBossState(CCOD_ENC_ATREXIS) == DONE && instance->GetBossState(CCOD_ENC_LYN) == DONE;
+        bool const done = instance && instance->GetBossState(CCOD_ENC_ATREXIS) == DONE;
         if (done || player->IsGameMaster())
             me->SetGoState(GO_STATE_ACTIVE);
         else
-            CodSay(player, "The way up is sealed until Atrexis and Lyn are defeated.",
-                "Путь наверх закрыт, пока не побеждены Атрексий и Лин.");
+            CodSay(player, "The way up is sealed until Atrexis is defeated.",
+                "Путь наверх закрыт, пока не побеждён Атрексий.");
         return true;
     }
 };

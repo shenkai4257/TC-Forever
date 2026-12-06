@@ -344,6 +344,10 @@ enum ItemFlags5
 {
     // Classic 1.60: set on exactly the soul, herb, enchanting, mining and skinning bags; they also fit the reagent bag slot
     ITEM_FLAG5_CLASSIC_FITS_REAGENT_BAG_SLOT                    = 0x00000040,
+    // Classic 1.60 caster weapons (wowsims/forever item.go; checked against the live tooltips of items 1155, 5201, 6631, 3415, 274158, 273053)
+    ITEM_FLAG5_CLASSIC_REDUCED_CASTER_DPS                       = 0x00000100, // 2/3 (one-hand) or 29/39 (two-hand) of the damage table
+    ITEM_FLAG5_CLASSIC_CASTER_SPELL_POWER                       = 0x00000200, // implicit spell power, ItemTemplate::GetClassicCasterPower
+    ITEM_FLAG5_CLASSIC_CASTER_HEALING_POWER                     = 0x00000400, // implicit healing and a third of it as spell damage
 };
 
 enum ItemFlagsCustom

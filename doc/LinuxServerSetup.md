@@ -265,8 +265,10 @@ the Windows dev setup.
    name and the certificate only covers `trinity.actual.battle.net` / `*.actual.battle.net`.
 4. **realmlist address**: `auth.realmlist.address` must be the public IP, or clients are sent to
    127.0.0.1 after login. To verify.
-5. **`Network.EnterEncryptedModeRegionGroup` is not in `worldserver.conf.dist`.** It defaults to 0;
-   the client needs 8. Only the README mentions it. `contrib/linux/configure_server.sh` adds it.
+5. **`Network.EnterEncryptedModeRegionGroup` must be 8**, the region group the launcher writes the server
+   key into. Since 0.1.41 it is in `worldserver.conf.dist` and defaults to 8. Before, it was missing there and
+   defaulted to 0, and a server set up from the `.dist` file failed every realm entry with reason 24
+   (WOW51900319).
 6. **SQL file hashes differed between Windows and Linux (fixed in the updater).** The world
    baselines (`2026_09_27_00_world_forever_baseline_01/02.sql`) contain CRLF bytes inside text
    strings in their git copy. `UpdateFetcher::ReadSQLUpdate` read files in text mode, which turns

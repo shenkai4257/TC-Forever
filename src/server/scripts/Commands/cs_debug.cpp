@@ -47,9 +47,12 @@ EndScriptData */
 #include "MovementTypedefs.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Pet.h"
 #include "PhasingHandler.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
+#include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "Transport.h"
@@ -98,6 +101,7 @@ public:
         {
             { "threat",             HandleDebugThreatListCommand,          rbac::RBAC_PERM_COMMAND_DEBUG,   Console::No },
             { "threatinfo",         HandleDebugThreatInfoCommand,          rbac::RBAC_PERM_COMMAND_DEBUG,   Console::No },
+            { "classiccheck",       HandleDebugClassicCheckCommand,        rbac::RBAC_PERM_COMMAND_DEBUG,   Console::No },
             { "combat",             HandleDebugCombatListCommand,          rbac::RBAC_PERM_COMMAND_DEBUG,   Console::No },
             { "anim",               HandleDebugAnimCommand,                rbac::RBAC_PERM_COMMAND_DEBUG,   Console::No },
             { "arena",              HandleDebugArenaCommand,               rbac::RBAC_PERM_COMMAND_DEBUG,   Console::Yes },
@@ -956,6 +960,77 @@ public:
             handler->PSendSysMessage("%s (%s) is currently engaged. (This unit cannot have a threat list.)", target->GetName().c_str(), target->GetGUID().ToString().c_str());
         else
             handler->PSendSysMessage("%s (%s) is not currently engaged. (This unit cannot have a threat list.)", target->GetName().c_str(), target->GetGUID().ToString().c_str());
+        return true;
+    }
+
+    // .debug classiccheck: the values the client's character sheet and pet windows show, read on the server, so a test client can
+    // check them without someone looking at the game: mana regeneration (what the sheet's mana per 5 shows), the hit fields the
+    // sheet reads (UiHitModifier is melee, UiRangedHitModifier ranged, UiSpellHitModifier spell), the pet's family and training
+    // points (the Beast Training window needs the family), and the amounts of a few talent auras whose rank scales them. Every line
+    // starts with "classiccheck:" for the test scripts.
+    // The ranged field is UiRangedHitModifier since hitfix-1201 (it took retail's PetSpellPower bit); a tree without that change
+    // has no ranged sheet field, and the line says so.
+    template <typename Data>
+    static std::string ClassicCheckRangedSheetHit(Data const& data)
+    {
+        if constexpr (requires { data.UiRangedHitModifier; })
+            return fmt::format("{:.2f}", float(data.UiRangedHitModifier));
+        else
+            return "(not in this build)";
+    }
+
+    static bool HandleDebugClassicCheckCommand(ChatHandler* handler)
+    {
+        Player* player = handler->getSelectedPlayerOrSelf();
+        if (!player)
+            return false;
+
+        handler->SendSysMessage(fmt::format("classiccheck: {} level {} class {}", player->GetName(), uint32(player->GetLevel()), uint32(player->GetClass())));
+
+        uint32 const manaIndex = player->GetPowerIndex(POWER_MANA);
+        if (manaIndex < MAX_POWERS)
+        {
+            float const regen = player->m_unitData->PowerRegenFlatModifier[manaIndex];
+            float const regenInterrupted = player->m_unitData->PowerRegenInterruptedFlatModifier[manaIndex];
+            handler->SendSysMessage(fmt::format("classiccheck: mana {}/{} regen per sec {:.3f} (per 5 sec {:.2f}), while casting {:.3f} (per 5 sec {:.2f})",
+                player->GetPower(POWER_MANA), player->GetMaxPower(POWER_MANA), regen, regen * 5.f, regenInterrupted, regenInterrupted * 5.f));
+        }
+        else
+            handler->SendSysMessage("classiccheck: mana none");
+
+        handler->SendSysMessage(fmt::format("classiccheck: hit melee {:.2f} ranged {:.2f} spell {:.2f}; sheet fields UiHitModifier {:.2f} "
+            "UiRangedHitModifier {} UiSpellHitModifier {:.2f}", player->m_modMeleeHitChance, player->m_modRangedHitChance,
+            player->m_modSpellHitChance, float(player->m_activePlayerData->UiHitModifier), ClassicCheckRangedSheetHit(*player->m_activePlayerData),
+            float(player->m_activePlayerData->UiSpellHitModifier)));
+
+        // the spell damage and healing a caster weapon's flag gives (ItemTemplate::GetClassicCasterPower) show here and on the sheet
+        handler->SendSysMessage(fmt::format("classiccheck: spell damage fire {} shadow {} healing {}; sheet fields ModDamageDonePos fire {} "
+            "ModHealingDonePos {}", player->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE), player->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_SHADOW),
+            player->SpellBaseHealingBonusDone(SPELL_SCHOOL_MASK_HOLY), int32(player->m_activePlayerData->ModDamageDonePos[SPELL_SCHOOL_FIRE]),
+            int32(player->m_activePlayerData->ModHealingDonePos)));
+
+        if (Pet* pet = player->GetPet())
+            handler->SendSysMessage(fmt::format("classiccheck: pet {} entry {} template family {} field CreatureFamily {} training points used {} total {}",
+                pet->GetName(), pet->GetEntry(), uint32(pet->GetCreatureTemplate()->family), int32(pet->m_unitData->CreatureFamily),
+                uint32(pet->m_unitData->ClassicTrainingPointsUsed), uint32(pet->m_unitData->ClassicTrainingPointsTotal)));
+        else
+            handler->SendSysMessage("classiccheck: pet none");
+
+        // Talents whose rank scales their amounts (TraitDefinitionEffectPoints): 1223031 Improved Stormstrike.
+        for (uint32 spellId : { 1223031u })
+        {
+            Aura const* aura = player->GetAura(spellId);
+            if (!aura)
+            {
+                handler->SendSysMessage(fmt::format("classiccheck: aura {} none", spellId));
+                continue;
+            }
+            std::string amounts;
+            for (AuraEffect const* effect : aura->GetAuraEffects())
+                if (effect)
+                    amounts += fmt::format(" effect {} = {}", uint32(effect->GetEffIndex()), effect->GetAmount());
+            handler->SendSysMessage(fmt::format("classiccheck: aura {}{}", spellId, amounts));
+        }
         return true;
     }
 

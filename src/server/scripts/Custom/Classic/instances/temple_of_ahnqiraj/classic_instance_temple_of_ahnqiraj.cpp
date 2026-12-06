@@ -529,7 +529,7 @@ public:
                     break;
                 case TYPE_TWINS:
                     // Either of the twins can set data, so return to avoid double changing
-                    if (GetBossState(uiType) == uiData)
+                    if (GetBossState(uiType) == EncounterState(uiData))
                         return;
                     // Enter door (open unless IN_PROGRESS) and exit door (open on DONE) follow the door data
                     SetBossState(uiType, EncounterState(uiData));

@@ -1,4 +1,4 @@
--- SIN's change (1amcoff1n), Respawn All OpenWorld for 0.1.35, part 02-open-world/apply.sql. Off unless Respawn.DynamicMode = 1
+-- Contributed change, Respawn All OpenWorld for 0.1.35, part 02-open-world/apply.sql. Off unless Respawn.DynamicMode = 1
 -- (worldserver.conf, default 0): this file only puts the spawns in spawn group 901036 (dynamic rate flag). Runs after _66.
 -- Run on the matching 0.1.35 world database with the server stopped.
 START TRANSACTION;

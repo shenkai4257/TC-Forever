@@ -566,7 +566,8 @@ class classic_spell_pri_dark_inspiration_mind_flay : public AuraScript
 // 1309595, 1309633, 1309635, 1309636 - Shadow Word: Death: "If your target is not killed by Shadow Word: Death, you take backlash damage
 // equal to $s3% of your maximum health." Effect 2 holds the percent (30) as a dummy, so the priest never took the backlash. After the hit,
 // a target still alive deals the priest that share of maximum health as Shadow damage from the priest (tooltip; wowsims/forever, MIT,
-// sim/priest/shadow_word_death.go deals it on every cast; no log reading).
+// sim/priest/shadow_word_death.go deals it on every cast; no log reading). Only a Shadow Word: Death that lands does it: AfterHit also runs
+// for a miss or a full resist, and live Forever leaves the priest unhurt then (checked on live 12-03).
 class classic_spell_pri_shadow_word_death_backlash : public SpellScript
 {
     bool Validate(SpellInfo const* spellInfo) override
@@ -574,11 +575,16 @@ class classic_spell_pri_shadow_word_death_backlash : public SpellScript
         return ValidateSpellEffect({ { spellInfo->Id, EFFECT_2 } });
     }
 
+    void HandleDamageLanded(SpellEffIndex /*effIndex*/)
+    {
+        _landed = true;
+    }
+
     void HandleAfterHit()
     {
         Unit* priest = GetCaster();
         Unit* target = GetHitUnit();
-        if (!priest || !priest->IsAlive() || (target && !target->IsAlive()))
+        if (!_landed || !priest || !priest->IsAlive() || (target && !target->IsAlive()))
             return;
 
         int32 const percent = GetEffectInfo(EFFECT_2).CalcValueAsInt(priest);
@@ -594,8 +600,11 @@ class classic_spell_pri_shadow_word_death_backlash : public SpellScript
 
     void Register() override
     {
+        OnEffectHitTarget += SpellEffectFn(classic_spell_pri_shadow_word_death_backlash::HandleDamageLanded, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
         AfterHit += SpellHitFn(classic_spell_pri_shadow_word_death_backlash::HandleAfterHit);
     }
+
+    bool _landed = false;
 };
 
 // 1277324-1277328 - Dark Sacrifice: "Cannibalize $o1 of your own Health over $d to gain ${$o2+$SPI} Mana." Effect 0 (the health) is a
@@ -1702,6 +1711,24 @@ class classic_spell_pal_forbearance : public SpellScript
     }
 };
 
+// 1311015 - Templar's Bulwark: "grants you an absorb shield equal to $s1% of your maximum health". The client data holds the percent (100) as the
+// absorb's base points, so with no script the shield absorbed a flat 100 damage (Discord, Dumpins). Forbearance comes from
+// classic_spell_pal_forbearance, bound to this spell as well.
+class classic_spell_pal_templars_bulwark : public AuraScript
+{
+    void CalcAmount(AuraEffect const* /*aurEff*/, SpellEffectValue& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+        if (Unit* caster = GetCaster())
+            amount = CalculatePct(caster->GetMaxHealth(), GetEffectInfo(EFFECT_0).CalcValue(caster));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(classic_spell_pal_templars_bulwark::CalcAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+    }
+};
+
 // Rank of a talent: Forever's talents are trait nodes with one spell, the ranks are held on the node entry of the active spec's trait config.
 // Returns 0 when the player does not have the talent.
 static int32 GetClassicTalentRank(Player const* player, uint32 spellId)
@@ -1876,5 +1903,6 @@ void AddSC_classic_talents_priest_paladin()
     RegisterSpellScript(classic_spell_pal_oath_of_light_heal);
     RegisterSpellScript(classic_spell_pal_sacred_shield);
     RegisterSpellScript(classic_spell_pal_forbearance);
+    RegisterSpellScript(classic_spell_pal_templars_bulwark);
     RegisterSpellScript(classic_spell_pal_illumination);
 }

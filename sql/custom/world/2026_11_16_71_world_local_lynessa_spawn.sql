@@ -1,8 +1,8 @@
--- Sentinel Lynessa Duskblossom (275744), Teldrassil: SIN's fix (his Forever Bots 0.1.35 pack "Ban'ethil Barrow Den spawn
--- fix", apply.sql, Karrz 2026-11-16: swap to his). Her three-spot pool 1302288 as it was in 0.1.35 (2026_11_05_99), with spot
+-- Sentinel Lynessa Duskblossom (275744), Teldrassil: contributed fix (the Forever Bots 0.1.35 pack "Ban'ethil Barrow Den spawn
+-- fix", apply.sql, Karrz 2026-11-16: swap to it). Her three-spot pool 1302288 as it was in 0.1.35 (2026_11_05_99), with spot
 -- 27574402 moved to the floor a player picked in game (9870.52, 1557.70, 1329.29, facing 5.34).
 -- Only what is needed to run here: our 0.1.36 file 2026_11_12_25 deleted spots 27574401/27574402, moved 27574400 down into the
--- den and dropped the pool. Those rows come back first exactly as 2026_11_05_99 had them; then his file runs unchanged.
+-- den and dropped the pool. Those rows come back first exactly as 2026_11_05_99 had them; then the contributed file runs unchanged.
 DELETE FROM `pool_members` WHERE `type` = 0 AND `spawnId` IN (27574400,27574401,27574402);
 DELETE FROM `pool_template` WHERE `entry` = 1302288;
 DELETE FROM `creature` WHERE `guid` IN (27574400,27574401,27574402) AND `id` = 275744;
@@ -16,7 +16,7 @@ INSERT INTO `pool_members` (`type`,`spawnId`,`poolSpawnId`,`chance`,`description
 (0,27574401,1302288,0.0e0,'Sentinel Lynessa Duskblossom'),
 (0,27574402,1302288,0.0e0,'Sentinel Lynessa Duskblossom');
 
--- SIN's apply.sql, unchanged:
+-- The contributed apply.sql, unchanged:
 -- Run as a single batch in the Forever Bots 0.1.35 world database (MySQL 8, stop on error).
 DROP TEMPORARY TABLE IF EXISTS lynessa_spawn_guard;
 CREATE TEMPORARY TABLE lynessa_spawn_guard (ok INT NOT NULL CHECK (ok = 1));

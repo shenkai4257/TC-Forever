@@ -119,6 +119,9 @@ class classic_spell_rog_preparation : public SpellScript
 // 14179 - Relentless Strikes: "Your finishing moves have a $m1% chance per Combo Point to restore $14181s1 Energy." Forever makes it a
 // five-rank talent: effect 0 carries the chance per combo point from the talent's points (trait definition 145964: 4/8/12/16/20 by rank),
 // and 14181 holds the 25 energy. The vanilla 20% per point is kept only when the effect has no amount (the talent learned outside the tree).
+// One roll per finisher: every finisher also has a dummy effect on the rogue (effect 1, target caster), and the hit phase raises a melee
+// ability proc for each unit the spell hits, so the rogue's own hit rolled a second time (+25 +25 on a 5-point finisher, 1-point
+// finishers about 36% instead of 20%). Only the hit on the finisher's target counts, as for Ruthlessness below.
 class classic_spell_rog_relentless_strikes : public AuraScript
 {
     static constexpr uint32 SPELL_ROGUE_RELENTLESS_STRIKES_EFFECT = 14181;
@@ -132,7 +135,7 @@ class classic_spell_rog_relentless_strikes : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         Spell const* procSpell = eventInfo.GetProcSpell();
-        if (!procSpell)
+        if (!procSpell || eventInfo.GetActionTarget() == GetTarget())
             return false;
 
         int32 points = procSpell->GetPowerTypeCostAmount(POWER_COMBO_POINTS).value_or(0);
@@ -461,6 +464,23 @@ class classic_spell_rog_shank_talents : public SpellScript
     }
 };
 
+// 1329286 - Boot Knife. The live 70959 hotfix made effect 0 a PROC_TRIGGER_SPELL of 1329285 (the combo points) with proc type 0x1010 and
+// no spell class mask, so it fired on every melee ability: each builder also added Boot Knife's combo points (oniduka, Discord 11-30:
+// "every combo point builder gives 5 combo points"). The talent is Shank's ("Grants your Shank ability a $s1% chance to add $s2 Combo
+// Points"), and classic_spell_rog_shank_talents rolls it on the Shank hit, so the generic proc never fires.
+class classic_spell_rog_boot_knife : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        return false;
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(classic_spell_rog_boot_knife::CheckProc);
+    }
+};
+
 // 1316709, 1325756, 1325757, 1325758 - Death Mark: "Finishing move that marks the target, storing a portion of the damage dealt by your
 // attacks per Combo Point. Garrote and Rupture damage is stored at twice the rate. After $d, the stored damage is dealt, up to a maximum
 // increased by Attack Power and Critical Strike chance". The rows hold only an empty periodic damage effect (one tick at the end) and a
@@ -602,6 +622,7 @@ void AddSC_classic_rogue_abilities()
     RegisterSpellScript(classic_spell_rog_deadly_poison_attack_power);
     RegisterSpellScript(classic_spell_rog_vanish);
     RegisterSpellScript(classic_spell_rog_shank_talents);
+    RegisterSpellScript(classic_spell_rog_boot_knife);
     RegisterSpellScript(classic_spell_rog_death_mark);
     RegisterSpellScript(classic_spell_rog_bleed_attack_power);
     RegisterSpellScript(classic_spell_rog_relentless_strikes);

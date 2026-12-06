@@ -40,6 +40,12 @@ TEST_CASE("A versus bonus counts a target in one of its groups or creature types
     CHECK(Matches(GROUP_SERPENTINE, beastMask, GROUP_SERPENTINE, 1u << (10 - 1)));
     CHECK_FALSE(Matches(GROUP_SERPENTINE, beastMask, 0, humanoidMask));
 
+    // Scented Runewood Brooch (a ProcOnly row): Furbolgs only, not the other humanoids
+    CHECK(Matches(GROUP_FURBOLG, 0, GROUP_FURBOLG, humanoidMask));
+    CHECK_FALSE(Matches(GROUP_FURBOLG, 0, GROUP_ORC, humanoidMask));
+    CHECK_FALSE(Matches(GROUP_FURBOLG, 0, 0, humanoidMask));
+    CHECK((GROUP_ALL & GROUP_FURBOLG) != 0);
+
     // a target in no group and of no listed type
     CHECK_FALSE(Matches(GROUP_ALL, 0, 0, humanoidMask));
 }

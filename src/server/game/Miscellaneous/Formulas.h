@@ -222,8 +222,13 @@ namespace Trinity
                 }
 
                 xpMod *= isBattleGround ? sWorld->getRate(RATE_XP_BG_KILL) : sWorld->getRate(RATE_XP_KILL);
-                if (creature && creature->m_PlayerDamageReq) // if players dealt less than 50% of the damage and were credited anyway (due to CREATURE_FLAG_EXTRA_NO_PLAYER_DAMAGE_REQ), scale XP gained appropriately (linear scaling)
-                    xpMod *= 1.0f - 2.0f * creature->m_PlayerDamageReq / creature->GetMaxHealth();
+                // if players dealt less than 50% of the damage and were credited anyway (due to CREATURE_FLAG_EXTRA_NO_PLAYER_DAMAGE_REQ),
+                // scale XP gained appropriately (linear scaling). The requirement is half the health at its last reset; when the
+                // maximum health dropped below that since (a health buff that faded), the share went past 1, xpMod turned negative
+                // and the negative gain became a huge unsigned number, enough to level a character straight to the cap on one kill.
+                // A share of more than all of the damage means the players did none of it.
+                if (creature && creature->m_PlayerDamageReq && creature->GetMaxHealth())
+                    xpMod *= 1.0f - std::min(1.0f, 2.0f * float(creature->m_PlayerDamageReq) / float(creature->GetMaxHealth()));
 
                 gain = uint32(gain * xpMod);
             }

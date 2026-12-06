@@ -39,6 +39,7 @@
 #include "PartyPackets.h"
 #include "Pet.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "UpdateData.h"
 #include "World.h"
 #include "WorldSession.h"
@@ -499,7 +500,10 @@ bool Group::AddMember(Player* player)
 
     SubGroupCounterIncrease(subGroup);
 
-    player->SetGroupInvite(nullptr);
+    // A player can be put in a group (a battleground's raid) with an invite of another group pending. That group keeps a list of the
+    // players it invited, which must not hold a player it would no longer be told is gone (a dangling pointer after logout).
+    if (Group* invitingGroup = player->GetGroupInvite())
+        invitingGroup->RemoveInvite(player);
     if (player->GetGroup())
     {
         if (isBGGroup() || isBFGroup()) // if player is in group and he is being added to BG raid group, then call SetBattlegroundRaid()

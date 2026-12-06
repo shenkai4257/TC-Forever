@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <array>
 #include <list>
+#include <vector>
 
 namespace
 {
@@ -210,7 +211,64 @@ public:
         void Update(uint32 diff) override
         {
             _encounterTracker.Update(diff);
+
+            if (_leashTimer > diff)
+            {
+                _leashTimer -= diff;
+                return;
+            }
+            _leashTimer = 1000;
+            LeashExteriorTrash();
         }
+
+        // Blizzard, hotfix of 1 December 2026: "Blackmaw and Legashi creatures in the exterior portion" leash at a reasonable
+        // distance. The core gives a dungeon creature no leash at all (Creature::CanCreatureAttack), so they chased a group through the
+        // whole grove. Bonesnout's Ritualists belong to his fight and the hold's inside is not touched. The distance is INFERRED.
+        void LeashExteriorTrash()
+        {
+            std::vector<Creature*> strayed;
+            for (auto const& pair : instance->GetCreatureBySpawnIdStore())
+            {
+                Creature* creature = pair.second;
+                if (!creature->IsAlive() || !creature->IsEngaged() || creature->IsInEvadeMode() || !IsExteriorTrash(creature->GetEntry()))
+                    continue;
+                if (creature->GetHomePosition().GetPositionY() < BmhExteriorMinY)
+                    continue;
+                if (creature->GetExactDist2d(creature->GetHomePosition()) > BmhExteriorLeash)
+                    strayed.push_back(creature);
+            }
+
+            for (Creature* creature : strayed)
+                if (CreatureAI* ai = creature->AI())
+                    ai->EnterEvadeMode(EvadeReason::Boundary);
+        }
+
+        static bool IsExteriorTrash(uint32 entry)
+        {
+            switch (entry)
+            {
+                case 247235:    // Legashi Subjugator
+                case 247237:    // Blackmaw Berserker
+                case 247248:    // Legashi Summoner
+                case 250023:    // Blackmaw Thrall
+                case 250027:    // Blackmaw Headhunter
+                case 255347:    // Legashi Slayer
+                case 255394:    // Blackmaw Champion
+                case 258152:    // Blackmaw Spearfisher
+                case 258508:    // Blackmaw Shaman
+                case 258516:    // Blackmaw Druid
+                case 268864:    // Legashi Plaguebringer
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // the open-air part lies north of the hold's cave: live's spawns leave a gap there (caves below, groves above)
+        static constexpr float BmhExteriorMinY = 3250.0f;
+        static constexpr float BmhExteriorLeash = 100.0f;
+
+        uint32 _leashTimer = 1000;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override
@@ -674,6 +732,7 @@ struct classic_npc_blackmaw_clawbert : public ScriptedAI
     {
         BmhCallNear(me, NPC_BMH_BEHEMOTH, 30.0f, who);
         Talk(TALK_CLAWBERT_PULL);
+        TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert engaged by {}", me->GetMap()->GetInstanceId(), who ? who->GetName() : "nobody");
         _events.ScheduleEvent(EV_BOLT, 6s);              // live: 6.2, 16.6, 30.0, 40.8 s
         _events.ScheduleEvent(EV_RESTORE, 13s);          // live: 13.4 and 24.3 s
     }
@@ -688,9 +747,19 @@ struct classic_npc_blackmaw_clawbert : public ScriptedAI
             return;
         _spent = true;
         _events.Reset();
+        TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert is spent (1 health), calling the Behemoth", me->GetMap()->GetInstanceId());
         me->InterruptNonMeleeSpells(false);
         if (Creature* behemoth = me->FindNearestCreature(NPC_BMH_BEHEMOTH, 60.0f); behemoth && behemoth->IsAlive() && behemoth->IsAIEnabled())
             behemoth->AI()->DoAction(ACTION_BMH_CLAWBERT_SPENT);
+        else
+            TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert is spent but no living Behemoth within 60 y", me->GetMap()->GetInstanceId());
+    }
+
+    // he should never die (the Behemoth eats him); a death here came by a path that is not damage
+    void JustDied(Unit* killer) override
+    {
+        TC_LOG_INFO("scripts", "Blackmaw Hold {}: Clawbert died (killer {}), spent={}", me->GetMap()->GetInstanceId(),
+            killer ? killer->GetName() : "none", _spent);
     }
 
     void UpdateAI(uint32 diff) override
@@ -759,6 +828,13 @@ struct classic_boss_blackmaw_behemoth : public ScriptedAI
         _events.ScheduleEvent(EV_ROAR, 11s);             // live: 11.0, 27.9, 44.9 s
         _events.ScheduleEvent(EV_WHIRLWIND, 20s);        // live: 20.3, 48.1, 78.4 s
         _events.ScheduleEvent(EV_MAUL, 14s);             // live: 14.6, 30.0, 40.8, 61.8, 76.0, 91.7 s
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Creature* clawbert = me->FindNearestCreature(NPC_BMH_CLAWBERT, 60.0f, false);
+        TC_LOG_INFO("scripts", "Blackmaw Hold {}: the Behemoth died, ate={}, Clawbert {}", me->GetMap()->GetInstanceId(), _ate,
+            !clawbert ? "not near" : clawbert->IsAlive() ? fmt::format("alive at {:.0f}% health, in combat={}", clawbert->GetHealthPct(), clawbert->IsInCombat()) : std::string("dead"));
     }
 
     void DoAction(int32 action) override

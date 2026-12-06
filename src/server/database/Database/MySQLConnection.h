@@ -27,6 +27,8 @@
 #include <thread>
 #include <vector>
 
+struct TransactionData;
+
 class MySQLPreparedStatement;
 
 enum ConnectionFlags
@@ -69,9 +71,9 @@ class TC_DATABASE_API MySQLConnection
         bool _Query(char const* sql, MySQLResult** pResult, MySQLField** pFields, uint64* pRowCount, uint32* pFieldCount);
         bool _Query(PreparedStatementBase* stmt, MySQLPreparedStatement** mysqlStmt, MySQLResult** pResult, uint64* pRowCount, uint32* pFieldCount);
 
-        void BeginTransaction();
+        bool BeginTransaction();
         void RollbackTransaction();
-        void CommitTransaction();
+        bool CommitTransaction();
         int ExecuteTransaction(std::shared_ptr<TransactionBase> transaction);
         size_t EscapeString(char* to, const char* from, size_t length);
         void Ping();
@@ -102,6 +104,11 @@ class TC_DATABASE_API MySQLConnection
         bool                                 m_prepareError;  //!< Was there any error while preparing statements?
 
     private:
+        int TryExecuteTransaction(std::vector<TransactionData> const& queries);
+        int NonZeroLastError();
+        bool _LostOpenTransaction();          // true (and the transaction marked lost) when a reconnect happened inside a transaction
+        bool                  m_inTransaction = false;      //!< START TRANSACTION sent, no COMMIT/ROLLBACK yet
+        bool                  m_lostInTransaction = false;  //!< the connection was lost (and remade) inside the transaction
         bool _HandleMySQLErrno(uint32 errNo, uint8 attempts = 15); // 45 s of 3 s retries: rides out a MySQL container restart, under the 60 s freeze detector
 
         struct WorkerThread;

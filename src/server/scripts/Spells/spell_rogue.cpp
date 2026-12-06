@@ -1562,8 +1562,9 @@ class spell_rog_venomous_wounds : public AuraScript
     }
 };
 
-// Classic Garrote (703, 8631, 8632, 8633, 11289, 11290): "Must be stealthed and behind the target", but Dirty Deeds (14082) says
-// "your Garrote ability no longer requires you to be behind your target". The other classic positionals use spell_custom_attr.
+// Classic Garrote (703, 8631, 8632, 8633, 11289, 11290 and the Forever twins 462724, 462726-462730): "Must be stealthed and behind the
+// target", but Dirty Deeds (14082) says "your Garrote ability no longer requires you to be behind your target". The other classic
+// positionals use SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET (spell_custom_attr and SpellMgr), which no talent can lift.
 class spell_rog_classic_garrote_positional : public SpellScript
 {
     static constexpr uint32 SPELL_ROGUE_CLASSIC_DIRTY_DEEDS = 14082;

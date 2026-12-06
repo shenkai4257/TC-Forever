@@ -330,14 +330,30 @@ ClassicGnomereganBombFace* classic_instance_gnomeregan_InstanceScript::GetBombFa
     return _bombFaces;
 }
 
-void classic_instance_gnomeregan_InstanceScript::DoActivateBombFace(uint8 index)
+// Live (Karrz's Gnomeregan clear of 2 Dec 2026): after Activate Bomb A 11511 / B 11795 Thermaplugg casts, triggered, Activate Bomb 02
+// 11521 on Gnome Face 02 142210, 05B 11800 on Face 05 142213 and 01B 11796 on Face 01 142211. Each of the twelve (01-06, 01B-06B)
+// opens its face (ACTIVATE_OBJECT, Open) and sends its event; the face it goes at is in conditions (world 2026_12_02_40).
+static constexpr uint32 GnomeFaceSpells[MAX_GNOME_FACES][2] =
+{
+    { 11518, 11796 },   // Gnome Face 01 142211
+    { 11521, 11797 },   // Gnome Face 02 142210
+    { 11523, 11798 },   // Gnome Face 03 142209
+    { 11524, 11799 },   // Gnome Face 04 142208
+    { 11526, 11800 },   // Gnome Face 05 142213
+    { 11527, 11801 }    // Gnome Face 06 142212
+};
+
+void classic_instance_gnomeregan_InstanceScript::DoActivateBombFace(uint8 index, Unit* caster /*= nullptr*/, bool phaseTwo /*= false*/)
 {
     if (index >= MAX_GNOME_FACES)
         return;
 
     if (!_bombFaces[index].Activated)
     {
-        DoUseDoorOrButton(_bombFaces[index].GnomeFaceGUID);
+        if (caster)
+            caster->CastSpell(caster, GnomeFaceSpells[index][phaseTwo ? 1 : 0], CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        else
+            DoUseDoorOrButton(_bombFaces[index].GnomeFaceGUID);
         _bombFaces[index].Activated = true;
         _bombFaces[index].BombTimer = 3000;
     }
@@ -350,7 +366,9 @@ void classic_instance_gnomeregan_InstanceScript::DoDeactivateBombFace(uint8 inde
 
     if (_bombFaces[index].Activated)
     {
-        DoUseDoorOrButton(_bombFaces[index].GnomeFaceGUID);
+        // put the face out: it was opened by Activate Bomb (a use, so it is GO_ACTIVATED), and a reset closes it again
+        if (GameObject* face = instance->GetGameObject(_bombFaces[index].GnomeFaceGUID))
+            face->ResetDoorOrButton();
         _bombFaces[index].Activated = false;
         _bombFaces[index].BombTimer = 0;
     }

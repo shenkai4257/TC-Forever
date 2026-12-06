@@ -1,4 +1,4 @@
--- SIN's fix (1amcoff1n), Quest and World Fixes for 0.1.36, file 2026_11_14_03 renamed.
+-- Contributed fix, Quest and World Fixes for 0.1.36, file 2026_11_14_03 renamed.
 -- Twisting the Knife: one named quest target, with alternative shore positions.
 START TRANSACTION;
 INSERT INTO pool_template (entry, max_limit, description)

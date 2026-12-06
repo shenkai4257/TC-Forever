@@ -1344,8 +1344,9 @@ void Unit::CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 dama
                         modOwner->ApplySpellMod(spellInfo, SpellModOp::CritDamageAndHealing, crit_bonus);
                     damage += crit_bonus;
 
-                    // Increase crit damage from SPELL_AURA_MOD_CRIT_DAMAGE_BONUS
+                    // Increase crit damage from SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, and from SPELL_AURA_MOD_CRIT_DAMAGE_PCT_VERSUS on the victim's creature type
                     float critPctDamageMod = (GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, spellInfo->GetSchoolMask()) - 1.0f) * 100;
+                    critPctDamageMod += GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_PCT_VERSUS, victim->GetCreatureTypeMask());
 
                     if (critPctDamageMod != 0)
                         AddPct(damage, critPctDamageMod);
@@ -1536,8 +1537,10 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
             // Crit bonus calc
             damageInfo->Damage *= 2;
 
-            // Increase crit damage from SPELL_AURA_MOD_CRIT_DAMAGE_BONUS
+            // Increase crit damage from SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, and from SPELL_AURA_MOD_CRIT_DAMAGE_PCT_VERSUS on the victim's creature type
+            // (Classic 1.60 Humanoid and Monster Slaying: "increases critical damage caused against <types> by an additional 1%" per rank)
             float mod = (GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, damageInfo->DamageSchoolMask) - 1.0f) * 100;
+            mod += GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_PCT_VERSUS, damageInfo->Target->GetCreatureTypeMask());
 
             if (mod != 0)
                 AddPct(damageInfo->Damage, mod);
@@ -3063,6 +3066,9 @@ float Unit::GetUnitDodgeChance(WeaponAttackType attType, Unit const* victim) con
     // Reduce dodge chance by attacker expertise rating
     if (GetTypeId() == TYPEID_PLAYER)
         chance -= ToPlayer()->GetExpertiseDodgeOrParryReduction(attType);
+    // WoW Forever: a pet shares its owner's expertise (official coefficient unpublished — pass-through, conf-gated)
+    else if (sWorld->getBoolConfig(CONFIG_CLASSIC_PET_GEAR_SCALING) && IsPet() && GetOwner() && GetOwner()->IsPlayer())
+        chance -= GetOwner()->ToPlayer()->GetExpertiseDodgeOrParryReduction(attType) * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_EXPERTISE);
     else
         chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f;
     return std::max(chance, 0.0f);
@@ -3112,6 +3118,9 @@ float Unit::GetUnitParryChance(WeaponAttackType attType, Unit const* victim) con
     // Reduce parry chance by attacker expertise rating
     if (GetTypeId() == TYPEID_PLAYER)
         chance -= ToPlayer()->GetExpertiseDodgeOrParryReduction(attType);
+    // WoW Forever: a pet shares its owner's expertise (official coefficient unpublished — pass-through, conf-gated)
+    else if (sWorld->getBoolConfig(CONFIG_CLASSIC_PET_GEAR_SCALING) && IsPet() && GetOwner() && GetOwner()->IsPlayer())
+        chance -= GetOwner()->ToPlayer()->GetExpertiseDodgeOrParryReduction(attType) * sWorld->getFloatConfig(CONFIG_CLASSIC_PET_SCALING_EXPERTISE);
     else
         chance -= GetTotalAuraModifier(SPELL_AURA_MOD_EXPERTISE) / 4.0f;
     return std::max(chance, 0.0f);
@@ -3162,6 +3171,16 @@ float Unit::GetUnitBlockChance(WeaponAttackType attType, Unit const* victim) con
     return std::max(chance, 0.0f);
 }
 
+// Classic 1.60 (WoW Forever) Summon Hawk: the hunter whose hawk this is, or nullptr for any other unit
+static Player const* GetSummonHawkHunter(Unit const* unit)
+{
+    if (unit->GetTypeId() != TYPEID_UNIT || unit->GetEntry() != PET_HUNTER_HAWK || !unit->IsGuardian())
+        return nullptr;
+
+    Unit const* owner = unit->GetOwner();
+    return owner ? owner->ToPlayer() : nullptr;
+}
+
 float Unit::GetUnitCriticalChanceDone(WeaponAttackType attackType) const
 {
     float chance = 0.0f;
@@ -3191,6 +3210,15 @@ float Unit::GetUnitCriticalChanceDone(WeaponAttackType attackType) const
             chance = 5.0f;
             chance += GetTotalAuraModifier(SPELL_AURA_MOD_WEAPON_CRIT_PERCENT);
             chance += GetTotalAuraModifier(SPELL_AURA_MOD_CRIT_PCT);
+
+            // WoW Forever's Summon Hawk crits as its hunter's tamed pet does (wowsims/forever, MIT, docs/evidence EV-0074): the higher of
+            // the hunter's melee and ranged crit, as the tamed pet's owner scaling aura gives it, and Ferocity whole
+            if (Player const* hunter = GetSummonHawkHunter(this))
+            {
+                chance += std::max(*hunter->m_activePlayerData->CritPercentage, *hunter->m_activePlayerData->RangedCritPercentage);
+                if (AuraEffect const* ferocity = hunter->GetAuraEffect(SPELL_HUNTER_HAWK_FEROCITY, EFFECT_0))
+                    chance += float(ferocity->GetAmount());
+            }
         }
     }
 
@@ -3760,6 +3788,11 @@ bool Unit::IsUnderWater() const
     return GetLiquidStatus() & LIQUID_MAP_UNDER_WATER;
 }
 
+bool Unit::IsSwimmingOrSubmerged() const
+{
+    return IsUnderWater() || (IsInWater() && HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
+}
+
 bool Unit::IsOnOceanFloor() const
 {
     return GetLiquidStatus() & LIQUID_MAP_OCEAN_FLOOR;
@@ -3777,8 +3810,8 @@ void Unit::UpdateLiquidStatusOnPositionChange(Optional<LiquidData> const& newLiq
     if (!IsControlledByPlayer())
         return;
 
-    // remove appropriate auras if we are swimming/not swimming respectively
-    if (IsInWater())
+    // remove appropriate auras if we are swimming/not swimming respectively (wading is not swimming: a ground mount stays on)
+    if (IsSwimmingOrSubmerged())
         RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::UnderWater);
     else
         RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::AboveWater);
@@ -7336,6 +7369,23 @@ static float ClassicBonusCoefficient(SpellInfo const* spellProto, SpellEffectInf
     return ClassicSpellValue::BonusCoefficientWithLevelPenalty(ClassicCoefficientRow(spellProto, spellEffectInfo), spellEffectInfo.BonusCoefficient, spellLevel);
 }
 
+// Classic 1.60 (WoW Forever): a player's priest heal rank keeps (32 + its MaxLevel - the caster's level) / 20 of its +healing factor,
+// at least a tenth and at most all of it; the rank's base amount stays its own. At level 60 every rank with a MaxLevel of 48 or more
+// keeps it all. Live logs: 727 points over 28 priest heal ranks, 11 to 30 November, Heal rank 4 at level 60 reading 0.555 against the
+// formula's 0.55 (wowsims/forever, MIT, docs/evidence EV-0243). Direct heals and heal ticks only: a rank with no MaxLevel (Prayer of
+// Mending) and the absorbs (Power Word: Shield) keep theirs.
+static float ClassicPriestHealDownrankFactor(Unit const* caster, SpellInfo const* spellProto, SpellEffectInfo const& spellEffectInfo)
+{
+    if (!caster->IsPlayer() || spellProto->SpellFamilyName != SPELLFAMILY_PRIEST || !spellProto->MaxLevel)
+        return 1.0f;
+
+    if (!spellEffectInfo.IsEffect(SPELL_EFFECT_HEAL) && !spellEffectInfo.IsAura(SPELL_AURA_PERIODIC_HEAL))
+        return 1.0f;
+
+    float const share = (32.0f + float(spellProto->MaxLevel) - float(caster->GetLevel())) / 20.0f;
+    return std::clamp(share, 0.1f, 1.0f);
+}
+
 int32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, int32 pdamage, DamageEffectType damagetype, SpellEffectInfo const& spellEffectInfo, uint32 stack /*= 1*/, Spell* spell /*= nullptr*/, AuraEffect const* aurEff /*= nullptr*/) const
 {
     // Classic 1.60: a hit's amount rounds up with a chance equal to its fraction (ClassicRounding.h, EV-0095); a periodic damage tick
@@ -7465,6 +7515,43 @@ float Unit::SpellDamageBonusDoneExact(Unit* victim, SpellInfo const* spellProto,
     return std::max(tmpDamage, 0.0f);
 }
 
+// Classic 1.60 (Blizzard, hotfix of 1 December 2026): "Damage done by all outdoor world enemies increased by 20%" and "Damage done by
+// enemies in high-level (50+) dungeons increased by 10%", with the 15 health per point of stamina. Only what a creature of the world does
+// to players and what they control, so fights between NPCs stay as they were. Raids and battlegrounds are unchanged.
+static float GetClassicEnemyDamageMod(Unit const* attacker, Unit const* victim)
+{
+    if (attacker->GetTypeId() != TYPEID_UNIT || attacker->GetCharmerOrOwnerPlayerOrPlayerItself()
+        || !victim->GetCharmerOrOwnerPlayerOrPlayerItself())
+        return 1.0f;
+
+    Map const* map = attacker->FindMap();
+    if (!map)
+        return 1.0f;
+
+    uint32 pct = 0;
+    if (map->IsWorldMap())
+        pct = sWorld->getIntConfig(CONFIG_CLASSIC_ENEMY_DAMAGE_OUTDOOR_PCT);
+    else
+    {
+        switch (map->GetId())
+        {
+            case 229:   // Blackrock Spire
+            case 230:   // Blackrock Depths
+            case 289:   // Scholomance
+            case 329:   // Stratholme
+            case 429:   // Dire Maul
+            case 2974:  // Blackmaw Hold
+            case 3001:  // Shaper's Terrace
+                pct = sWorld->getIntConfig(CONFIG_CLASSIC_ENEMY_DAMAGE_HIGH_DUNGEON_PCT);
+                break;
+            default:
+                break;
+        }
+    }
+
+    return 1.0f + float(pct) / 100.0f;
+}
+
 float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, DamageEffectType damagetype, SpellEffectInfo const& spellEffectInfo) const
 {
     if (!spellProto || !victim || damagetype == DIRECT_DAMAGE)
@@ -7489,6 +7576,8 @@ float Unit::SpellDamagePctDone(Unit* victim, SpellInfo const* spellProto, Damage
     // Pet damage?
     if (GetTypeId() == TYPEID_UNIT && !IsPet())
         DoneTotalMod *= ToCreature()->GetSpellDamageMod(ToCreature()->GetCreatureTemplate()->Classification);
+
+    DoneTotalMod *= GetClassicEnemyDamageMod(this, victim);
 
     // Classic 1.60: a hunter pet's mood (unhappy 75%, content 100%, happy 125%)
     if (Pet const* pet = ToPet())
@@ -7859,6 +7948,7 @@ float Unit::SpellCritChanceTaken(Unit const* caster, Spell* spell, AuraEffect co
     if (caster)
     {
         crit_mod += (caster->GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, spellProto->GetSchoolMask()) - 1.0f) * 100;
+        crit_mod += caster->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_PCT_VERSUS, victim->GetCreatureTypeMask());
 
         if (crit_bonus != 0)
             AddPct(crit_bonus, crit_mod);
@@ -7980,6 +8070,8 @@ int32 Unit::SpellHealingBonusDone(Unit* victim, SpellInfo const* spellProto, int
             modOwner->ApplySpellMod(spellProto, SpellModOp::BonusCoefficient, coeff);
             coeff /= 100.0f;
         }
+
+        coeff *= ClassicPriestHealDownrankFactor(this, spellProto, spellEffectInfo);   // Classic 1.60: EV-0243
 
         float const spellPowerDone = DoneAdvertisedBenefit * coeff * stack;
         DoneTotal += int32(spellPowerDone);
@@ -8653,6 +8745,8 @@ int32 Unit::MeleeDamageBonusDone(Unit* pVictim, int32 damage, WeaponAttackType a
     if (Pet const* pet = ToPet())
         DoneTotalMod *= pet->GetHappinessDamageMod();
 
+    DoneTotalMod *= GetClassicEnemyDamageMod(this, pVictim);
+
     SpellSchoolMask schoolMask = spellProto ? spellProto->GetSchoolMask() : damageSchoolMask;
 
     if (!(schoolMask & SPELL_SCHOOL_MASK_NORMAL))
@@ -8984,7 +9078,9 @@ MountCapabilityEntry const* Unit::GetMountCapability(uint32 mountType) const
     LiquidData liquid;
     ZLiquidStatus liquidStatus = GetMap()->GetLiquidStatus(GetPhaseShift(), GetPositionX(), GetPositionY(), GetPositionZ(), {}, &liquid);
     isSubmerged = (liquidStatus & LIQUID_MAP_UNDER_WATER) != 0 || HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-    isInWater = (liquidStatus & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0;
+    // Water up to the knees is not water for a mount: only swim depth counts (see IsSwimmingOrSubmerged)
+    isInWater = (liquidStatus & LIQUID_MAP_UNDER_WATER) != 0 ||
+        ((liquidStatus & LIQUID_MAP_IN_WATER) != 0 && HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING));
 
     for (MountTypeXCapabilityEntry const* mountTypeXCapability : *capabilities)
     {
@@ -11824,6 +11920,11 @@ void Unit::ApplyAttackTimePercentMod(WeaponAttackType att, float val, bool apply
 
     UpdateAttackTimeField(att);
     m_attackTimer[att] = uint32(m_baseAttackSpeed[att] * m_modAttackSpeedPct[att] * remainingTimePct);
+
+    // WoW Forever: owner melee haste feeds the pet's hidden scaling aura
+    if (Player* playerOwner = ToPlayer())
+        if (Pet* pet = playerOwner->GetPet())
+            pet->RecalculateOwnerScalingAuras();
 }
 
 void Unit::ApplyCastTimePercentMod(float val, bool apply)
@@ -11840,6 +11941,11 @@ void Unit::ApplyCastTimePercentMod(float val, bool apply)
         ApplyPercentModUpdateFieldValue(m_values.ModifyValue(&Unit::m_unitData).ModifyValue(&UF::UnitData::ModSpellHaste), -val, apply);
         ApplyPercentModUpdateFieldValue(m_values.ModifyValue(&Unit::m_unitData).ModifyValue(&UF::UnitData::ModHasteRegen), -val, apply);
     }
+
+    // WoW Forever: owner spell haste feeds the pet's hidden scaling aura
+    if (Player* playerOwner = ToPlayer())
+        if (Pet* pet = playerOwner->GetPet())
+            pet->RecalculateOwnerScalingAuras();
 }
 
 void Unit::UpdateAuraForGroup()
@@ -13405,6 +13511,11 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, S
     float hitChance = resistMissChance - 100.0f;
     hitChance += attType == RANGED_ATTACK ? m_modRangedHitChance : m_modMeleeHitChance;
 
+    // WoW Forever's Summon Hawk has its hunter's tamed pet's hit (wowsims/forever, MIT, docs/evidence EV-0074): the higher of the hunter's
+    // melee and ranged hit, as the tamed pet's owner scaling aura gives it; the hunter's expertise does not reach it
+    if (Player const* hunter = GetSummonHawkHunter(this))
+        hitChance += std::max(hunter->m_modMeleeHitChance, hunter->m_modRangedHitChance) + hunter->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE);
+
     // miss chance from auras after calculating skill based miss
     hitChance += GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE);
 
@@ -14079,11 +14190,11 @@ bool Unit::UpdatePosition(float x, float y, float z, float orientation, bool tel
     if (IsFalling())
         RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags2::Falling);
 
-    bool isInWater = IsInWater();
-    if (!IsFalling() || isInWater || IsFlying())
+    bool isSwimming = IsSwimmingOrSubmerged();
+    if (!IsFalling() || isSwimming || IsFlying())
         RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags2::Ground);
 
-    if (isInWater)
+    if (isSwimming)
         RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags2::Swimming);
 
     return (relocated || turn);

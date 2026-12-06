@@ -196,6 +196,48 @@ SqlFileHashes HashSqlFile(std::string const& raw)
 
     return { ByteArrayToHexStr(Trinity::Crypto::SHA1::GetDigestOf(normalized)), ByteArrayToHexStr(Trinity::Crypto::SHA1::GetDigestOf(raw)) };
 }
+
+// Classic 1.60 fork: custom files whose only change since they shipped is in their -- comment lines (2026-12-03: a
+// contributor's name taken out of the comments). A database that holds the hash of the shipped file gets the new hash
+// stored without running the file again, so the edit does not re-run these files and every custom file after them.
+// Add a row here only when nothing but comment lines changed.
+struct CommentOnlyEdit
+{
+    char const* File;
+    char const* ShippedHash; // hash of the file as it shipped (CRLF -> LF)
+};
+
+CommentOnlyEdit const CommentOnlyEdits[] =
+{
+    { "2026_11_12_34_world_classic_tome_of_divinity_handout.sql", "0117D764D0D17EBB7C24089635FCD7B9ADE9105E" },
+    { "2026_11_12_35_world_classic_sm_whitemane_resurrection.sql", "3789C3E2305014E9C1BF4BB29CE33D24D87914FB" },
+    { "2026_11_12_36_world_forever_whispering_horror_one_spawn.sql", "1524665893F4AF54C606E21B90EFB95097BB0E8B" },
+    { "2026_11_12_37_world_classic_baron_rivendare_no_evade_on_pull.sql", "4FF4605FB771AB74BAE5882753CFD65A4B5016A5" },
+    { "2026_11_12_38_world_forever_goldshire_jason_mathers_fish.sql", "6AA65825BB75872B62E1F70F4C6D353DB1D37825" },
+    { "2026_11_16_59_world_local_clean_rows_from_replaced_files.sql", "606024E7689EA21BB63185A14741295EA5CA57FF" },
+    { "2026_11_16_60_world_local_quest_and_spawn_repairs.sql", "F14C9DC98523043282F570ABEA8EB0BEB9A0EA8F" },
+    { "2026_11_16_61_world_local_banner_focus_and_grunt.sql", "5EDEEE055BB08FB5484467B0AA81E7370E19C303" },
+    { "2026_11_16_62_world_local_lakeshire_poster.sql", "DE7DD03471E2904918123CF115C6618D0F290316" },
+    { "2026_11_16_63_world_local_lakeshire_poster_height.sql", "0D16CE39BD5A8E3C58074EB88062C5BA74E7DE47" },
+    { "2026_11_16_64_world_local_warpwood_crusher_scale.sql", "B4B52BB3BE6BF4E8771237462917C74E71C335BD" },
+    { "2026_11_16_65_world_local_darnassus_guild_vault.sql", "3781F4FE5177B0C23CF508F0E3AA8CC657512CB5" },
+    { "2026_11_16_66_world_local_respawn_three_zones.sql", "093DA61D84CAEA0F3569E854EF6193654575604E" },
+    { "2026_11_16_67_world_local_respawn_open_world.sql", "4A43D501BD7C77BE68ED989B8E3F37C34C973CB6" },
+    { "2026_11_16_68_world_local_quest_and_spawn_repairs_held.sql", "1CA94CF6D776145A8EEBAE3891AB1060EF97CEAE" },
+    { "2026_11_16_69_world_local_daggerfang_pool.sql", "8045D78037701E4D9B9E3EDA8EF8A85DC6D685D6" },
+    { "2026_11_16_70_world_local_whispering_forest_longtooth_horror.sql", "7A9852F76CAF0C333B402EBF62AFDD393B9A46F3" },
+    { "2026_11_16_71_world_local_lynessa_spawn.sql", "EEF3560C3B2DB77129EFC4B8476EA41BAACEFF38" },
+    { "2026_11_16_72_world_local_rethban_objective.sql", "448B8D7E08167016D09893BF6687460BCDE19477" },
+    { "2026_11_16_73_world_local_banner_of_the_fallen_objective.sql", "FABB685102FB2ADBE28A2ACEB99785D59FF7BA09" },
+};
+
+bool IsCommentOnlyEdit(std::string const& fileName, std::string const& storedHash)
+{
+    for (CommentOnlyEdit const& edit : CommentOnlyEdits)
+        if (fileName == edit.File && StringEqualI(storedHash, edit.ShippedHash))
+            return true;
+    return false;
+}
 }
 
 UpdateResult UpdateFetcher::Update(bool const redundancyChecks,
@@ -322,6 +364,14 @@ UpdateResult UpdateFetcher::Update(bool const redundancyChecks,
 
                 TC_LOG_ERROR("sql.updates", ">> Baseline \"{}\" changed \'{}\' -> \'{}\'. Baselines are never applied again (not safe to "
                     "re-run on a finished database), only re-hashed. Rows it should change belong in a new sql/custom file.",
+                    availableQueryFilename, iter->second.hash.substr(0, 7), hash.substr(0, 7));
+            }
+            // Only comment lines changed since it shipped (see CommentOnlyEdits): store the new hash, do not run it.
+            else if (!sameFile && IsCommentOnlyEdit(availableQueryFilename, iter->second.hash))
+            {
+                mode = MODE_REHASH;
+
+                TC_LOG_INFO("sql.updates", ">> Re-hashing update \"{}\" \'{}\' -> \'{}\' (only comment lines changed)...",
                     availableQueryFilename, iter->second.hash.substr(0, 7), hash.substr(0, 7));
             }
             // If the hash of the files differs from the one stored in our database, reapply the update (because it changed).

@@ -1,4 +1,4 @@
--- SIN's fix (1amcoff1n), Quest and World Fixes for 0.1.36, file 2026_11_14_05 renamed.
+-- Contributed fix, Quest and World Fixes for 0.1.36, file 2026_11_14_05 renamed.
 -- local_lakeshire_poster_height: raise the two large notices beside the arch.
 UPDATE gameobject p JOIN gameobject ref ON ref.guid=30042496 AND ref.id=60 AND ref.map=0
 SET p.position_z=ref.position_z+0.9

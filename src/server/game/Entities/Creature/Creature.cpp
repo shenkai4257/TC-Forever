@@ -1338,6 +1338,8 @@ void Creature::InitializeReactState()
     else if (IsCivilian())
         SetReactState(REACT_DEFENSIVE);
     */
+    else if (_staticFlags.HasFlag(CREATURE_STATIC_FLAG_2_SPAWN_DEFENSIVE))
+        SetReactState(REACT_DEFENSIVE); // Everlake: live roaming elites (Harvest Golem V000-A) fight only when attacked
     else
         SetReactState(REACT_AGGRESSIVE);
 }

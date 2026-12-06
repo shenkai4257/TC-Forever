@@ -1,15 +1,15 @@
--- Whispering Forest, Tirisfal (fix by SIN, from his Forever Bots 0.1.35 pack "Whispering Forest spawn fixes", apply.sql):
+-- Whispering Forest, Tirisfal (contributed fix, from the Forever Bots 0.1.35 pack "Whispering Forest spawn fixes", apply.sql):
 -- the 15 level 47-48 Rabid Longtooth (5288, guids 21200001-21200015) go from the Whispering Forest; the four level 8-9 Rabid
 -- Forest Wolves stay. The Whispering Horror (260396) keeps one spawn, 46000006 in the underground crypt (still 5 min respawn).
--- His checks, backup tables (forever_wf035_*) and removals are kept. Only what is needed to run here is changed:
---   * our DB updater runs files as plain statements, not through the mysql client, so his stored procedure (DELIMITER,
---     IF ... SIGNAL) is written out as statements; each of his checks is a row in a CHECK-guarded table, as in his other packs.
+-- The checks, backup tables (forever_wf035_*) and removals are kept. Only what is needed to run here is changed:
+--   * our DB updater runs files as plain statements, not through the mysql client, so the stored procedure (DELIMITER,
+--     IF ... SIGNAL) is written out as statements; each of the checks is a row in a CHECK-guarded table, as in the other packs.
 --     A failed check stops the file and nothing is changed.
 --   * our 0.1.36 file 2026_11_12_36 already deleted the five hill Horrors 26039600-26039604 and put the four crypt Horrors
---     46000004-46000007 in pool 2603960 (one up at a time). His file stops on any pool membership, so that pool goes first, and
---     18 rows are removed (15 Longtooths + 46000004, 46000005, 46000007) instead of his 23.
+--     46000004-46000007 in pool 2603960 (one up at a time). The file stops on any pool membership, so that pool goes first, and
+--     18 rows are removed (15 Longtooths + 46000004, 46000005, 46000007) instead of the original 23.
 --   * our level 8-9 rows for the Longtooths (creature_classic_level_spawn, 2026_11_12_21) go with them.
---   * a realm that already ran his own pack has his receipt and 23 backup rows; that is accepted as installed.
+--   * a realm that already ran the original pack has its receipt and 23 backup rows; that is accepted as installed.
 CREATE TABLE IF NOT EXISTS forever_wf035_creature_before LIKE creature;
 CREATE TABLE IF NOT EXISTS forever_wf035_group_before LIKE spawn_group;
 CREATE TABLE IF NOT EXISTS forever_wf035_receipt (

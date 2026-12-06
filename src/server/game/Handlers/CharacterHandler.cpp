@@ -364,6 +364,7 @@ bool LoginQueryHolder::Initialize()
 
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ACCOUNT_CHARACTER_ACHIEVEMENTS);
     stmt->setUInt32(0, GetAccountId());
+    stmt->setUInt32(1, GetAccountId());
     res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_ACCOUNT_LEGACY_ACHIEVEMENTS, stmt);
 
     return res;
@@ -851,7 +852,7 @@ uint32 WorldSession::NormalizeDependentChoices(Races race, Classes playerClass, 
 bool WorldSession::ValidateAppearance(Races race, Classes playerClass, Gender gender, Trinity::IteratorPair<UF::ChrCustomizationChoice const*> customizations)
 {
     // Each refusal names its reason (debug, entities.player.cheat): a refused create only says "invalid appearance attributes",
-    // which cannot tell a client sending choices of another build from options missing in the server's DB2 (Skyborne, SIN, 2026-11-15).
+    // which cannot tell a client sending choices of another build from options missing in the server's DB2 (Skyborne, 2026-11-15).
     auto refuse = [&](char const* reason, uint32 optionId, uint32 choiceId)
     {
         TC_LOG_DEBUG("entities.player.cheat", "WorldSession::ValidateAppearance: account {} race {} class {} gender {}: option {} choice {}: {}",

@@ -1126,6 +1126,9 @@ class TC_GAME_API Unit : public WorldObject
 
         bool IsInWater() const;
         bool IsUnderWater() const;
+        // Deep enough to swim: fully under the surface, or in the water with the swimming flag set (the client sets it at swim depth,
+        // so wading through shallow water with the feet on the ground is not swimming).
+        bool IsSwimmingOrSubmerged() const;
         bool IsOnOceanFloor() const;
         bool isInAccessiblePlaceFor(Creature const* c) const;
 

@@ -631,7 +631,7 @@ enum AuraType : uint32
     SPELL_AURA_544                                          = 544,
     SPELL_AURA_MOVE_SET_CANT_SWIM                           = 545,
     SPELL_AURA_546                                          = 546,
-    SPELL_AURA_547                                          = 547,
+    SPELL_AURA_MOD_CRIT_DAMAGE_PCT_VERSUS                   = 547,  // Classic 1.60 Humanoid and Monster Slaying: crits on the creature types in misc value deal amount% more (Unit::CalculateMeleeDamage, CalculateSpellDamageTaken, SpellCriticalDamageBonus)
     SPELL_AURA_548                                          = 548,
     SPELL_AURA_549                                          = 549,
     SPELL_AURA_550                                          = 550,

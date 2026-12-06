@@ -443,13 +443,16 @@ void WorldSession::HandleMoveTeleportAck(WorldPackets::Movement::MoveTeleportAck
 
     if (dest.TransportGuid)
     {
-        if (GameObject* go = plMover->GetMap()->GetGameObject(*dest.TransportGuid))
+        GameObject* object = plMover->GetMap()->GetGameObject(*dest.TransportGuid);
+        if (TransportBase* transport = object ? object->ToTransportBase() : nullptr)
         {
-            if (TransportBase* transport = go->ToTransportBase())
-            {
-                transport->AddPassenger(plMover, destLocation);
-                destLocation.Relocate(transport->GetPositionWithOffset(plMover->m_movementInfo.transport.pos));
-            }
+            transport->AddPassenger(plMover, destLocation);
+            destLocation.Relocate(transport->GetPositionWithOffset(plMover->m_movementInfo.transport.pos));
+        }
+        else
+        {
+            // The transport may have left this map while the client was acknowledging the teleport.
+            destLocation.Relocate(plMover->GetPosition());
         }
     }
 
@@ -584,6 +587,10 @@ void WorldSession::HandleMovementOpcode(OpcodeClient opcode, MovementInfo& movem
     // fall damage generation (ignore in flight case that can be triggered also at lags in moment teleportation to another map).
     if (opcode == CMSG_MOVE_FALL_LAND && plrMover && !plrMover->IsInFlight())
         plrMover->HandleFall();
+
+    // Starting or stopping to swim without moving does not relocate: refresh the liquid state so the swim auras and the mount follow
+    if (opcode == CMSG_MOVE_START_SWIM || opcode == CMSG_MOVE_STOP_SWIM)
+        mover->UpdatePositionData();
 
     // interrupt parachutes upon falling or landing in water
     if (opcode == CMSG_MOVE_FALL_LAND || opcode == CMSG_MOVE_START_SWIM)

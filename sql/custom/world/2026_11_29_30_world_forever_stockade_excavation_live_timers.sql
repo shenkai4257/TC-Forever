@@ -1,0 +1,17 @@
+-- WoW Forever: Stormwind Stockade and Excavation Site: Wetlands boss timers as live has them. From Karrz's capture of
+-- 28 Nov (client 1.60.1.71139, one kill of each boss, two pulls of Shadetooth). One sample each, so each range is set
+-- around the time seen. Kam Deepfury's Shield Slam is set separately (event_param3/4 of an in-range event).
+-- Safe to run again.
+UPDATE `smart_scripts` SET `event_param1`=3000,`event_param2`=5000,`event_param3`=15000,`event_param4`=20000,`comment`='Targorr the Dread - Thrash (live 11-28: first at 3.7 s)' WHERE `source_type`=0 AND `entryorguid`=1696 AND `id`=3;
+UPDATE `smart_scripts` SET `event_param1`=5000,`event_param2`=7000,`event_param3`=14000,`event_param4`=22000,`comment`='Dextren Ward - Frightening Shout (live 11-28: first at 6.1 s)' WHERE `source_type`=0 AND `entryorguid`=1663 AND `id`=2;
+UPDATE `smart_scripts` SET `event_param1`=4000,`event_param2`=6000,`event_param3`=10000,`event_param4`=12000,`comment`='Dextren Ward - Strike (live 11-28: 4.9 s, then every 11.0 s)' WHERE `source_type`=0 AND `entryorguid`=1663 AND `id`=3;
+UPDATE `smart_scripts` SET `event_param1`=6000,`event_param2`=8000,`event_param3`=0,`event_param4`=0,`comment`='Kam Deepfury - Defensive Stance (live 11-28: at 7.3 s)' WHERE `source_type`=0 AND `entryorguid`=1666 AND `id`=0;
+UPDATE `smart_scripts` SET `event_param1`=8000,`event_param2`=10000,`event_param3`=8000,`event_param4`=10000,`comment`='Hamhock - Bloodlust (live 11-28: 8.8 s, then every 8.6 s)' WHERE `source_type`=0 AND `entryorguid`=1717 AND `id`=0;
+UPDATE `smart_scripts` SET `event_param1`=9000,`event_param2`=11000,`event_param3`=12000,`event_param4`=19000,`comment`='Hamhock - Chain Lightning (live 11-28: first at 10.0 s)' WHERE `source_type`=0 AND `entryorguid`=1717 AND `id`=1;
+UPDATE `smart_scripts` SET `event_param1`=10000,`event_param2`=12000,`event_param3`=15000,`event_param4`=25000,`comment`='Bazil Thredd - Smoke Bomb (live 11-28: first at 11.0 s)' WHERE `source_type`=0 AND `entryorguid`=1716 AND `id`=3;
+UPDATE `smart_scripts` SET `event_param1`=10000,`event_param2`=12000,`event_param3`=26000,`event_param4`=30000,`comment`='Bazil Thredd - Battle Shout (live 11-28: first at 11.0 s)' WHERE `source_type`=0 AND `entryorguid`=1716 AND `id`=4;
+UPDATE `smart_scripts` SET `event_param1`=4000,`event_param2`=6000,`event_param3`=6000,`event_param4`=22000,`comment`='Saltspine - Tendon Rip on victim (live 11-28: 4.9, 11.0, 32.9 s)' WHERE `source_type`=0 AND `entryorguid`=260322 AND `id`=0;
+UPDATE `smart_scripts` SET `event_param1`=9000,`event_param2`=11000,`event_param3`=17000,`event_param4`=20000,`comment`='Saltspine - Dust Storm (live 11-28: 9.7 s, then every 18.3 s)' WHERE `source_type`=0 AND `entryorguid`=260322 AND `id`=1;
+UPDATE `smart_scripts` SET `event_param1`=5000,`event_param2`=8000,`event_param3`=17000,`event_param4`=24000,`comment`='Shadetooth - Rend on victim (live 11-28, two pulls: first 5.2/7.3 s, then every 17.0-23.3 s)' WHERE `source_type`=0 AND `entryorguid`=260325 AND `id`=0;
+UPDATE `smart_scripts` SET `event_param1`=12000,`event_param2`=16000,`event_param3`=30000,`event_param4`=33000,`comment`='Shadetooth - Terrifying Roar (live 11-28, two pulls: first 12.5/15.9 s, then 31.7 s)' WHERE `source_type`=0 AND `entryorguid`=260325 AND `id`=1;
+UPDATE `smart_scripts` SET `event_param3`=7000,`event_param4`=10000,`comment`='Kam Deepfury - Shield Slam in melee range (live 11-28: 1.2 s, then 7.4 s later)' WHERE `source_type`=0 AND `entryorguid`=1666 AND `id`=1;

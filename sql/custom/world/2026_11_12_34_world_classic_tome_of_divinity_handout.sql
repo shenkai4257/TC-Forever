@@ -1,5 +1,5 @@
 -- Tome of Divinity: a paladin who has handed in the trainer's referral can still get the book and start the next quest
--- (Discord, nexum_ipv 2026-11-12: "after Brother Wilhelm's referral Duthorian Rall offers nothing"; fix found by SIN).
+-- (Discord, nexum_ipv 2026-11-12: "after Brother Wilhelm's referral Duthorian Rall offers nothing"; fix found by a player).
 -- The book handouts 1641 (Duthorian Rall, Stormwind) and 1645 (Ironforge) each had conditions "the referral is not taken"
 -- (type 14 QUEST_NONE) on the referrals 2998/3681 and 2997/2999/3000. Once a referral was handed in it was no longer NONE, so
 -- the handout never showed. They now take "not started or rewarded" (type 47 QUEST_STATE, mask 1|64); a referral still in the

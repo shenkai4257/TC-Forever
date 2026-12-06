@@ -1,5 +1,5 @@
--- SIN's fix (1amcoff1n), Darnassus Guild Vault for 0.1.37 (apply.sql). Runs after 2026_11_15_59 (live Darnassus vaults):
--- it adds his vault only when no guild vault stands in the Darnassus bank.
+-- Contributed fix, Darnassus Guild Vault for 0.1.37 (apply.sql). Runs after 2026_11_15_59 (live Darnassus vaults):
+-- it adds the vault only when no guild vault stands in the Darnassus bank.
 START TRANSACTION;
 -- A failed CHECK aborts the batch before COMMIT. No permanent helper tables.
 CREATE TEMPORARY TABLE patch_preflight (ok INT NOT NULL CHECK (ok = 1));

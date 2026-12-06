@@ -250,11 +250,14 @@ void WorldSession::HandlePartyInviteResponseOpcode(WorldPackets::Party::PartyInv
             group->RemoveInvite(leader);
             group->Create(leader);
             sGroupMgr->AddGroup(group);
+            sScriptMgr->OnGroupCreate(group, group->GetLeaderGUID());
         }
 
         // Everything is fine, do it, PLAYER'S GROUP IS SET IN ADDMEMBER!!!
         if (!group->AddMember(GetPlayer()))
             return;
+
+        sScriptMgr->OnGroupMemberAccepted(group, GetPlayer());
 
         group->BroadcastGroupUpdate();
     }

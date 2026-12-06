@@ -95,6 +95,8 @@ static constexpr uint32 GO_BASIC_CAMPFIRE = 529161;
 // features this close to the resting player count: Camp Benefits 1229741 finds them with its area effects 1 and 2 (creatures and
 // gameobjects round the caster's spot, radius index 9 = 20 yards), not round the fire
 static constexpr float CAMP_FEATURE_RANGE = 20.0f;
+static constexpr uint32 NPC_REAGENT_BOT = 242498;
+static constexpr uint32 SPELL_REAGENT_BOT = 1307266;
 
 // Camp features -> their "Boosted ..." buff. The features are the gameobjects summoned by the placement spells (1307229 Camp Chair,
 // 1307254 Lodestone, ... effect 50); only Chair, Lodestone and Mana Well have templates so far (sniffed next to the camping
@@ -353,7 +355,7 @@ static constexpr CampPlacement CampPlacements[] =
     { 1307251, { } },                   // Incense Candle
     { 1307254, { } },                   // Lodestone
     { 1307259, { } },                   // Mana Well
-    { 1307266, { } },                   // Reagent Bot
+    { SPELL_REAGENT_BOT, { } },          // Reagent Bot
     { 1307223, { 651952 } },            // Arcane Salvager, over an Enchanted Lute
     { 1307242, { 651948 } },            // Fermenter, over a Mana Well
     { 1307243, { 612275 } },            // Field Guide, over a Camp Chair
@@ -424,6 +426,13 @@ class classic_spell_camp_feature_placement : public SpellScript
         int32 placed = 0;
         for (GameObject const* object : objects)
             if (object->isSpawned() && FindCampPlacement(object->GetSpellId()))
+                ++placed;
+
+        // The Reagent Bot placement spell creates a creature.
+        std::list<Creature*> reagentBots;
+        fire->GetCreatureListWithEntryInGrid(reagentBots, NPC_REAGENT_BOT, CAMP_FEATURE_RANGE);
+        for (Creature const* bot : reagentBots)
+            if (bot->IsAlive() && *bot->m_unitData->CreatedBySpell == SPELL_REAGENT_BOT)
                 ++placed;
 
         return placed >= limit ? SPELL_FAILED_TOO_MANY_OF_ITEM : SPELL_CAST_OK;

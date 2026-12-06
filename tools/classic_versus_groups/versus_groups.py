@@ -4,7 +4,7 @@
 import re
 GROUPS = [  # bit, name
     (0, 'Troll'), (1, 'Orc'), (2, 'Dwarf'), (3, 'Plant'), (4, 'Aquatic'), (5, 'EarthElemental'), (6, 'Golem'),
-    (7, 'TitanForged'), (8, 'FireElemental'), (9, 'MountainGiant'), (10, 'Naga'), (11, 'Satyr'), (12, 'Dinosaur'), (13, 'Serpentine'),
+    (7, 'TitanForged'), (8, 'FireElemental'), (9, 'MountainGiant'), (10, 'Naga'), (11, 'Satyr'), (12, 'Dinosaur'), (13, 'Serpentine'), (14, 'Furbolg'),
 ]
 def rx(*w): return re.compile(r'\b(' + '|'.join(w) + r')\b', re.I)
 TROLL = rx("troll", "gurubashi", "zandalar", "amani", "witherbark", "vilebranch", "smolderthorn", "skullsplitter", "bloodscalp",
@@ -70,6 +70,9 @@ DINO = rx("devilsaur", "stegodon", "diemetradon", "pterrordax", "raptor", "ravas
           "incendosaur", "basaur")
 SERPENT = rx("serpent", "snake", "cobra", "viper", "adder", "python", "hydra")
 SERPENT_NOT = rx("snake trap", "serpent form", "serpent messenger")
+# the furbolg tribes of Kalimdor and Forever's Blackmaw (Scented Runewood Brooch: "attacks against Furbolg")
+FURBOLG = rx("furbolg", "timbermaw", "gnarlpine", "blackwood", "foulweald", "thistlefur", "deadwood", "winterfall", "blackmaw")
+FURBOLG_NAMES = {"ursal the mauler", "overlord ror"}
 JUNK_RAW = ("[ph]", "(ph)", "designer island", "(fire)", "image of ", "[deprecated", "spore cloud", "orb of deception", "troll-servant", "roof stalker", "(dnt)", " corpse", "dead orc")
 JUNK = rx("trigger", "credit", "marker", "target", "costume", r"\[ph\]", "unused", "test")
 
@@ -91,4 +94,5 @@ def groups_of(name, typ, family):
     if typ in SATYR_TYPES and has(SATYR) and not has(SATYR_NOT): g |= 1 << 11
     if typ in (1, 10) and (has(DINO) or family == 11): g |= 1 << 12   # raptor 11
     if typ in (1, 10) and (has(SERPENT) or family in (27, 35)) and not has(SERPENT_NOT): g |= 1 << 13   # wind serpent 27, serpent 35
+    if typ in (7, 10) and (has(FURBOLG) or n in FURBOLG_NAMES): g |= 1 << 14
     return g

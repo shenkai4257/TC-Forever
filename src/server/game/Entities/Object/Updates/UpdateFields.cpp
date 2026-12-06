@@ -1416,13 +1416,19 @@ static constexpr std::array<std::pair<uint32, uint32>, 10> ClassicUnitDataGroups
 // Renumbers a retail changes mask to Classic bits, recomputes the Classic group bits and writes the blocks header
 template<std::size_t ClassicBlockCount, typename TcMask, std::size_t GroupCount>
 static std::array<uint32, ClassicBlockCount> WriteClassicChangesMaskHeader(ByteBuffer& data, TcMask const& changesMask, uint32(*remap)(uint32),
-    std::array<std::pair<uint32, uint32>, GroupCount> const& groups)
+    std::array<std::pair<uint32, uint32>, GroupCount> const& groups, uint32(*extra)(uint32) = nullptr)
 {
     std::array<uint32, ClassicBlockCount> classicBlocks = { };
     for (uint32 bit = 0; bit < TcMask::BlockCount * 32; ++bit)
         if (changesMask[bit])
+        {
             if (uint32 cb = remap(bit); cb < ClassicBlockCount * 32)
                 classicBlocks[cb / 32] |= 1u << (cb % 32);
+            // `extra`: a Classic field that carries the same value as this retail one (one retail field, two Classic bits)
+            if (extra)
+                if (uint32 cb = extra(bit); cb < ClassicBlockCount * 32)
+                    classicBlocks[cb / 32] |= 1u << (cb % 32);
+        }
     for (auto [group, last] : groups)
     {
         classicBlocks[group / 32] &= ~(1u << (group % 32));
@@ -5546,11 +5552,16 @@ void ActivePlayerData::WriteCreate(EnumFlag<UpdateFieldFlag> fieldVisibilityFlag
     {
         data << int32(ProfessionSkillLine[i]);
     }
+    // The character sheet's hit: GetHitModifier() reads the first float, GetRangedHitModifier() the third (client +0x1560) and, on
+    // 70425 and later, GetSpellHitModifier() the fourth (+0x1564, create reader rva 0x795A15). Probed on client 71139 with the four
+    // set to 1, 20, 300, 4000 (2026-12-01): the API gave 1, 300, 4000. The second is read by none of them; live sends it equal to the
+    // fourth (a level 60 rogue: 3, 3, 0, 3, 2026-11-25), so it carries the spell hit too. Before, the third and fourth were 0: the
+    // sheet showed no ranged or spell hit with Surefooted or +hit gear (Discord rows 498 / 510).
     data << float(UiHitModifier);
     data << float(UiSpellHitModifier);
-    data << float(0.0f);                        // Classic 1.60.1.70009: third float before HomeRealmTimeOffset (client +0x1560)
+    data << float(UiRangedHitModifier);
     if (ClassicOpcodes::IsBuild70425OrLater())
-        data << float(0.0f);                    // client 70425: fourth float (client +0x1564, create reader rva 0x795A15)
+        data << float(UiSpellHitModifier);
     data << int32(HomeRealmTimeOffset);
     data << float(ModPetHaste);
     data << int8(JailersTowerLevelMax);
@@ -5868,7 +5879,7 @@ void ActivePlayerData::WriteUpdate(EnumFlag<UpdateFieldFlag> fieldVisibilityFlag
 // - group bits 0, 32, 70, 102, 134 like retail; new fields 108 (uint32 after PvpMedals), 111 (float after YesterdayHonorableKills),
 //   120 (float before HomeRealmTimeOffset), 151 (uint8 after ActiveCombatTraitConfigID), 159 (uint8 stable slots, our NumStableSlots
 //   TC 437; read after LootHistoryInstanceID, PetStable 158 is read later with the optional fields: official 70291 stable sniff);
-//   PetSpellPower (TC 116) removed, so NumBankSlots/NumCharacterBankTabs (TC 132/133) move into group 134
+//   PetSpellPower (TC 116) removed, its bit holds the ranged hit (client 120), so NumBankSlots/NumCharacterBankTabs (TC 132/133) move into group 134
 // - TransmogMetadata has its own group: bit 166 (group) + 167 (client rva 0xA9BFF2 reads it only when both are set)
 // - InvSlots has 145 entries (group 168, entries 169..313), TC has the first 144, every array after it is shifted by 6
 static uint32 ClassicActivePlayerDataBit70291(uint32 bit)
@@ -5877,7 +5888,7 @@ static uint32 ClassicActivePlayerDataBit70291(uint32 bit)
     if (bit <= 107) return bit;
     if (bit <= 109) return bit + 1;
     if (bit <= 115) return bit + 2;
-    if (bit == 116) return ~0u;         // PetSpellPower
+    if (bit == 116) return 120;         // UiRangedHitModifier (retail PetSpellPower, which Classic has not): the float before HomeRealmTimeOffset
     if (bit <= 118) return bit + 1;
     if (bit <= 131) return bit + 2;
     if (bit == 132) return 135;         // NumBankSlots
@@ -5910,6 +5921,13 @@ static uint32 ClassicActivePlayerDataBit(uint32 bit)
     return classicBit >= 168 ? classicBit + 2 : classicBit + 1;
 }
 
+// The second Classic bit a retail bit sets: on 70425 the spell hit (TC 118) is also the fourth hit float (client 121), the one
+// GetSpellHitModifier() reads (see ActivePlayerData::WriteCreate). ~0u: none.
+static uint32 ClassicActivePlayerDataExtraBit(uint32 bit)
+{
+    return bit == 118 && ClassicOpcodes::IsBuild70425OrLater() ? 121 : ~0u;
+}
+
 // Classic group bit -> last child bit
 static constexpr std::array<std::pair<uint32, uint32>, 16> ClassicActivePlayerDataGroups =
 { {
@@ -5926,7 +5944,7 @@ void ActivePlayerData::WriteUpdate(Mask const& changesMask, ByteBuffer& data, Pl
 {
 
     std::array<uint32, 14> classicBlocks = WriteClassicChangesMaskHeader<14>(data, changesMask, &ClassicActivePlayerDataBit,
-        ClassicOpcodes::IsBuild70425OrLater() ? ClassicActivePlayerDataGroups70425 : ClassicActivePlayerDataGroups);
+        ClassicOpcodes::IsBuild70425OrLater() ? ClassicActivePlayerDataGroups70425 : ClassicActivePlayerDataGroups, &ClassicActivePlayerDataExtraBit);
     bool classicGroup134 = (classicBlocks[4] & (1u << (134 % 32))) != 0;
     bool classicGroup166 = ClassicOpcodes::IsBuild70425OrLater() && (classicBlocks[5] & (1u << (166 % 32))) != 0;
 
@@ -7020,13 +7038,23 @@ void ActivePlayerData::WriteUpdate(Mask const& changesMask, ByteBuffer& data, Pl
         {
             data << uint8(TransmogCostMinScalingLevel);
         }
-        // Classic 1.60 has no PetSpellPower: bit 116 is dropped from the mask (ClassicActivePlayerDataBit70291), so writing the value
-        // shifted every later field of the update by 4 bytes (client crash reading an InvSlots guid when a summon used a soul shard)
+        // Classic 1.60 has no PetSpellPower: writing it here shifted every later field of the update by 4 bytes (client crash reading an
+        // InvSlots guid when a summon used a soul shard). Bit 116 is the ranged hit now, written after the spell hit (client bit 120).
         if (changesMask[117])
         {
             data << float(UiHitModifier);
         }
         if (changesMask[118])
+        {
+            data << float(UiSpellHitModifier);
+        }
+        // Classic client bit 120 (ClassicActivePlayerDataBit70291), read after the spell hit, and on 70425 bit 121, the spell hit again
+        // (ClassicActivePlayerDataExtraBit), in the order of WriteCreate
+        if (changesMask[116])
+        {
+            data << float(UiRangedHitModifier);
+        }
+        if (changesMask[118] && ClassicOpcodes::IsBuild70425OrLater())
         {
             data << float(UiSpellHitModifier);
         }
@@ -7469,7 +7497,7 @@ void ActivePlayerData::ClearChangesMask()
     Base::ClearChangesMask(ScalingPlayerLevelDelta);
     Base::ClearChangesMask(MaxCreatureScalingLevel);
     Base::ClearChangesMask(TransmogCostMinScalingLevel);
-    Base::ClearChangesMask(PetSpellPower);
+    Base::ClearChangesMask(UiRangedHitModifier);
     Base::ClearChangesMask(UiHitModifier);
     Base::ClearChangesMask(UiSpellHitModifier);
     Base::ClearChangesMask(HomeRealmTimeOffset);

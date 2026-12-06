@@ -1,4 +1,4 @@
--- Goldshire: Jason Mathers (383, Fish and Tackle Merchant) sells fish as well as fishing gear (fish list found by SIN).
+-- Goldshire: Jason Mathers (383, Fish and Tackle Merchant) sells fish as well as fishing gear (fish list found by a player).
 -- 2026_11_12_23 gave him the vanilla fishing supplier list (slots 1-9). The Forever quest Baited for Success (99131) has him selling
 -- fish too, so he also gets the six fish Hal McAllister (3540) sells, at their normal price and unlimited. INFERRED: his exact
 -- Forever list is not known. Safe to run again.

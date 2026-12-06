@@ -40,6 +40,7 @@
 #include "SpellScript.h"
 #include "Unit.h"
 #include "World.h"
+#include <algorithm>
 #include <cmath>
 
 enum ClassicMageTalentSpells
@@ -78,7 +79,7 @@ enum ClassicShamanTalentSpells
     SPELL_SHAMAN_LIGHTNING_BOLT_MAELSTROM   = 1291078,  // lets Lightning Bolt hits activate Maelstrom Weapon (effect 0: chance)
     SPELL_SHAMAN_EARTHBOUND_TALENT          = 1222988,
     SPELL_SHAMAN_EARTHBOUND_ROOT            = 1238289,
-    SPELL_SHAMAN_IMPROVED_STORMSTRIKE       = 1223031,  // effect 0: buff chance, effect 2: cooldown reset chance
+    SPELL_SHAMAN_IMPROVED_STORMSTRIKE       = 1223031,  // effect 0: buff chance, effect 1: cooldown reset chance
     SPELL_SHAMAN_IMPROVED_STORMSTRIKE_BUFF  = 1238931,  // 50% mana regeneration while casting, 15 s
     SPELL_SHAMAN_STORMSTRIKE                = 17364,
     SPELL_SHAMAN_ANCESTRAL_GUIDANCE_HEAL    = 409333,
@@ -669,6 +670,58 @@ class classic_spell_mage_arcane_missiles_concentration : public SpellScript
     }
 };
 
+// The share of a proc chance a spell keeps for its rank's level: all of it down to 12 levels under the caster, none from 32 levels
+// under, a straight line between (wowsims/forever, MIT, docs/evidence EV-0116, EV-0149). A spell with no level keeps it all.
+static float ClassicSpellLevelProcShare(Unit const* caster, SpellInfo const* spellInfo)
+{
+    if (!spellInfo->SpellLevel)
+        return 1.0f;
+    float const share = (float(spellInfo->SpellLevel) + 32.0f - float(caster->GetLevel())) / 20.0f;
+    return std::clamp(share, 0.0f, 1.0f);
+}
+
+// 10, 6141, 8427, 10185, 10186, 10187 - Blizzard: a cast rolls Arcane Concentration once as the channel starts, however many enemies
+// stand in the area, at the share of the talent's chance the rank keeps for its level; the ticks never roll it. Live logs, 11 November
+// to 1 December: 8.76% of rank 6 casts at 5 points, none of rank 1 at level 60; a server change at 1 December 01:00 UTC took away the
+// second roll a cast had (wowsims/forever, MIT, docs/evidence EV-0116). Our ticks deal their damage in classic_spell_ground_area_damage
+// with no proc event, so a Blizzard never gave Clearcasting before. The roll shares the talent's 1 s proc cooldown, like the Arcane
+// Missiles channel start.
+class classic_spell_mage_blizzard_concentration : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellEffect({ { SPELL_MAGE_ARCANE_CONCENTRATION, EFFECT_0 } });
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        Aura* talent = caster->GetAura(SPELL_MAGE_ARCANE_CONCENTRATION);
+        AuraEffect* chance = talent ? talent->GetEffect(EFFECT_0) : nullptr;
+        if (!chance)
+            return;
+
+        uint32 const clearcasting = chance->GetSpellEffectInfo().TriggerSpell;
+        TimePoint const now = GameTime::Now();
+        if (!clearcasting || talent->IsProcOnCooldown(now))
+            return;
+
+        float const share = ClassicSpellLevelProcShare(caster, GetSpellInfo());
+        if (share <= 0.0f || !roll_chance(float(chance->GetAmount()) * share))
+            return;
+
+        if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(talent->GetSpellInfo()))
+            talent->AddProcCooldown(procEntry, now);
+
+        caster->CastSpell(caster, clearcasting, CastSpellExtraArgs(chance));
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(classic_spell_mage_blizzard_concentration::HandleAfterCast);
+    }
+};
+
 // 11071 - Frostbite (70532): "Gives your Chill effects a $s1% chance to Freeze the target for $12494d." The client spell is a proc trigger
 // (Frostbite 12494) with no class mask and the talent chance as the effect amount. The row limits it to the mage's Chill spells (family
 // flag 0x100000) that hit; the chance is rolled from the amount.
@@ -1245,7 +1298,9 @@ class classic_spell_sha_stormstrike : public SpellScript
 };
 
 // 1223031 - Improved Stormstrike (proc part): "Stormstrike's cooldown has a 20% chance to reset each time you Dodge or Parry."
-// (spell_proc: taken melee, dodge or parry; talent effect 2 = chance)
+// (spell_proc: taken melee, dodge or parry). The chance is effect 1: effects 0 and 1 are the tooltip's two chances, both raised by the
+// talent rank (TraitDefinitionEffectPoints 134203: 50 at rank 1, 100 at rank 2), while effect 2 stays 20 at every rank. Reading
+// effect 2 left the reset at 20% at full rank instead of 100% (Discord, tommytakker 12-02).
 class classic_spell_sha_improved_stormstrike : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -1274,8 +1329,8 @@ class classic_spell_sha_improved_stormstrike : public AuraScript
     {
         DoCheckProc += AuraCheckProcFn(classic_spell_sha_improved_stormstrike::CheckProc);
         OnEffectProc += AuraEffectProcFn(classic_spell_sha_improved_stormstrike::PreventProc, EFFECT_0, SPELL_AURA_DUMMY);
-        OnEffectProc += AuraEffectProcFn(classic_spell_sha_improved_stormstrike::PreventProc, EFFECT_1, SPELL_AURA_DUMMY);
-        OnEffectProc += AuraEffectProcFn(classic_spell_sha_improved_stormstrike::HandleProc, EFFECT_2, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(classic_spell_sha_improved_stormstrike::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
+        OnEffectProc += AuraEffectProcFn(classic_spell_sha_improved_stormstrike::PreventProc, EFFECT_2, SPELL_AURA_DUMMY);
     }
 };
 
@@ -1756,6 +1811,7 @@ void AddSC_classic_talents_mage_shaman()
     RegisterSpellScript(classic_spell_mage_missile_barrage);
     RegisterSpellScript(classic_spell_mage_arcane_missiles_barrage);
     RegisterSpellScript(classic_spell_mage_arcane_missiles_concentration);
+    RegisterSpellScript(classic_spell_mage_blizzard_concentration);
 
     // Shaman
     RegisterSpellScript(classic_spell_sha_flurry);

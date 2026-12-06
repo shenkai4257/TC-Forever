@@ -1247,6 +1247,23 @@ Instance.IgnoreAttunement = 0
 Instance.IgnoreRaid = 0
 
 #
+#    Instance.MaxPlayers.Dungeon
+#    Instance.MaxPlayers.Raid
+#        Description: How many players (GMs not counted) a party dungeon (and scenario) or a raid lets in.
+#                     The value only raises the map's own size, it never lowers it: a 5-player dungeon set
+#                     to 40 takes 40, a 40-player raid set to 20 still takes 40. Playerbots count as players.
+#                     A group of more than 5 is a raid group; a raid group may enter a party dungeon (it is
+#                     still a party dungeon: its difficulty, loot, achievements and scripts stay those of
+#                     the 5-player map). Quest credit in a raid group needs Quests.IgnoreRaid = 1.
+#                     Takes effect on ".reload config", for players entering from then on.
+#        Default:     0  - (The map's own player count, original behaviour)
+#                     5  - (Party dungeons as before)
+#                     40 - (Up to a full 40-player raid group, the most a group holds)
+
+Instance.MaxPlayers.Dungeon = 0
+Instance.MaxPlayers.Raid = 0
+
+#
 #    Instance.BindOnEntry
 #        Description: Save a raid lockout (instance id, boss states) for every real player the moment
 #                     they enter a raid with a reset schedule, instead of waiting for the first boss
@@ -1505,7 +1522,7 @@ MaxPrimaryTradeSkill = 2
 #
 #    MinPetitionSigns
 #        Description: Number of required signatures on charters to create a guild.
-#        Range:       0-4
+#        Range:       0-9 (the official realm needs 9)
 #        Default:     4
 
 MinPetitionSigns = 4
@@ -3515,6 +3532,16 @@ Network.SkipBuildAuthKeyCheck = 0
 Network.EnterEncryptedModeDelay = 1500
 
 #
+#    Network.EnterEncryptedModeRegionGroup
+#        Description: Region group sent in SMSG_ENTER_ENCRYPTED_MODE. The 1.60 client checks the packet's signature with the
+#                     public key of this group, and the Forever launcher writes the server's key into group 8 (its
+#                     RegionGroup setting). With another value the client cannot check the signature and leaves the realm
+#                     with reason 24 (WOW51900319).
+#        Default:     8
+
+Network.EnterEncryptedModeRegionGroup = 8
+
+#
 #    Network.ConnectionsPerIp
 #        Description: Open game connections allowed from one address. A player uses two (realm and instance). Connections
 #                     from this PC (127.0.0.1) are never limited. Raise it when many players share one internet address
@@ -3939,6 +3966,25 @@ GameObject.CheckInvalidPosition = 0
 #                     1  - (AE loot enabled)
 
 Loot.EnableAELoot = 0
+
+#
+#     Loot.JunkToGold
+#        Description: Looted grey (poor quality) items are paid out at their vendor price instead of going into the bags,
+#                     with a chat line. Their appearance is still collected, as looting them would have. Quest items,
+#                     greys without a sell price and bots are left alone; at the gold cap the item is looted normally.
+#                     Read at every loot (reload config applies it).
+#        Default:     0  - (Disabled, greys go into the bags)
+#                     1  - (Enabled)
+
+Loot.JunkToGold = 0
+
+#
+#     Loot.JunkToGold.Message
+#        Description: With Loot.JunkToGold, a chat line names each grey item sold and its price.
+#        Default:     1  - (Enabled)
+#                     0  - (Disabled)
+
+Loot.JunkToGold.Message = 1
 
 #
 #     Loot.SharedEncounterLoot
@@ -5064,6 +5110,63 @@ Load.Locales = 1
 
 Classic.Hardcore = 0
 
+#    Classic.PetGearScaling
+#        Description: Hunter pets and warlock demons inherit owner stats via the client's hidden
+#                     scaling auras (spells 415429/416189 "Pet Scaling" and 415431 "Avoidance",
+#                     flagged OwnerPowerScaling). Pets stop receiving stat-increasing player buffs;
+#                     heals and proc/offensive buffs still apply. Coefficients below are the
+#                     share of the owner's stat the pet inherits — values marked "verified" come
+#                     from official patch notes / client data, the rest are best-guess defaults
+#                     until measured on official.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+#
+#        Classic.PetGearScaling.StaminaHealth  = 2.0   health gained per owner stamina point (verified)
+#        Classic.PetGearScaling.ArmorPct       = 0.30  share of owner armor (verified)
+#        Classic.PetGearScaling.AttackPowerPct = 0.10  share of max(owner melee, ranged) AP (verified)
+#        Classic.PetGearScaling.CritPct        = 1.0   share of higher melee/ranged crit (verified)
+#        Classic.PetGearScaling.HitPct         = 1.0   share of owner hit chance (verified)
+#        Classic.PetGearScaling.ExpertisePct   = 1.0   share of owner expertise (unverified)
+#        Classic.PetGearScaling.ResistancePct  = 0.40  share of owner resistances (40% is the
+#                                                    consistent cross-era figure — Petopia, warlock
+#                                                    minion tables, Cataclysm guides)
+#        Classic.PetGearScaling.DamageDonePct  = 0.125 hunter: share of max(melee, ranged) AP as pet spell
+#                                                    damage (TBC/WotLK lineage; owner spellpower itself
+#                                                    confirmed not to transfer)
+#        Classic.PetGearScaling.HastePct       = 1.0   share of owner melee/spell haste (unverified)
+#        Classic.PetGearScaling.DodgePct       = 1.0   share of owner dodge (unverified)
+#
+#        Demon-only slots (warlock pet scaling aura):
+#        Classic.PetGearScaling.DemonSpellPowerToAP     = 0.57  share of strongest spell school -> demon AP (unverified)
+#        Classic.PetGearScaling.DemonSpellPowerToDamage = 0.15  share of strongest spell school -> demon damage (unverified)
+#        Classic.PetGearScaling.DemonIntPct             = 0.30  share of owner intellect -> demon mana
+#                                                              (warlock minion table / Cataclysm guides)
+#        Classic.PetGearScaling.DemonManaRegenPct       = 1.0   share of owner mana regen — mirrors the
+#                                                              owner's LIVE rate (dips during the
+#                                                              five-second rule); pass-through guess
+#        Classic.PetGearScaling.DemonHealingDonePct     = 0.0   share of owner healing power (no evidence
+#                                                              this slot is used in any era)
+#
+#        Avoidance (-50% AoE damage taken) is carried by spell 415431 itself and needs no coefficient.
+
+Classic.PetGearScaling = 1
+
+Classic.PetGearScaling.StaminaHealth          = 2.0
+Classic.PetGearScaling.ArmorPct               = 0.30
+Classic.PetGearScaling.AttackPowerPct         = 0.10
+Classic.PetGearScaling.CritPct                = 1.0
+Classic.PetGearScaling.HitPct                 = 1.0
+Classic.PetGearScaling.ExpertisePct           = 1.0
+Classic.PetGearScaling.ResistancePct          = 0.40
+Classic.PetGearScaling.DamageDonePct          = 0.125
+Classic.PetGearScaling.HastePct               = 1.0
+Classic.PetGearScaling.DodgePct               = 1.0
+Classic.PetGearScaling.DemonSpellPowerToAP     = 0.57
+Classic.PetGearScaling.DemonSpellPowerToDamage = 0.15
+Classic.PetGearScaling.DemonIntPct             = 0.30
+Classic.PetGearScaling.DemonManaRegenPct       = 1.0
+Classic.PetGearScaling.DemonHealingDonePct     = 0.0
+
 #    Recap.Enable
 #        Description: Record the last seconds around players and let anyone watch a death again
 #                     (".recap <number>", or click [Recap] with the ForeverRecap addon).
@@ -5308,6 +5411,17 @@ Classic.CreatureHealth.RaiseFromLevel = 20
 Classic.CreatureHealth.RaiseAt60Pct = 20
 Classic.CreatureHealth.Raids = 0
 
+#    Classic.EnemyDamage.OutdoorPct
+#    Classic.EnemyDamage.HighDungeonPct
+#        Description: Blizzard's hotfix of 1 December 2026, which goes along with 15 health per point of stamina: enemies in the
+#                     open world do OutdoorPct percent more damage to players and their pets, and enemies in the level 50+
+#                     dungeons (Blackrock Spire, Blackrock Depths, Scholomance, Stratholme, Dire Maul, Blackmaw Hold, Shaper's
+#                     Terrace) HighDungeonPct percent more. Raids and lower dungeons are unchanged. 0 = off.
+#        Default:     20 / 10
+
+Classic.EnemyDamage.OutdoorPct = 20
+Classic.EnemyDamage.HighDungeonPct = 10
+
 #    Forever.VanillaAoE
 #        Description: Puts the two AoE spells WoW Forever reworked back to vanilla 1.12.
 #                     Consecration: every enemy in it takes the vanilla damage each second (rank 1: 64 over 8 sec, rank 5:
@@ -5326,6 +5440,14 @@ Forever.VanillaAoE = 0
 #                     1 - (Enabled, old behaviour)
 
 Classic.AutoEquipNewBags = 0
+
+#    Classic.StackResourceTracking
+#        Description: Find Herbs, Find Minerals and Find Treasure stay on together, and alongside one creature tracking
+#                     (Track Beasts, Sense Undead...), instead of one tracker at a time. Needs a restart.
+#        Default:     0 - (Disabled, WoW Forever: one tracker at a time; the dwarf racial Find Treasure stacks on top)
+#                     1 - (Enabled, every resource tracking stacks)
+
+Classic.StackResourceTracking = 0
 
 #    Classic.FirstTagOwnsMob
 #        Description: Classic mob tagging. The first player or bot to hit a mob owns it, together with their group: only

@@ -44,7 +44,8 @@ namespace ClassicVersusBonus
         GROUP_SATYR           = 0x0800,
         GROUP_DINOSAUR        = 0x1000,
         GROUP_SERPENTINE      = 0x2000,
-        GROUP_ALL             = 0x3FFF
+        GROUP_FURBOLG         = 0x4000,
+        GROUP_ALL             = 0x7FFF
     };
 
     // spell_versus_bonus.kind: what the factor scales
@@ -53,6 +54,8 @@ namespace ClassicVersusBonus
         Damage     = 0, // every damage effect of the spell, direct and periodic (spell_id is the spell that deals the damage)
         ProcChance = 1, // the proc chance of the aura spell_id; the effect holding the factor is only a number and never procs itself
         Restore    = 2, // the amount of the spell the aura spell_id triggers on proc (mana, health)
+        ProcOnly   = 3, // the aura spell_id procs only against the row's enemies ("Attacks against Furbolg have a chance to deal 105 Nature
+                        // damage", Scented Runewood Brooch); there is no factor, source_spell is spell_id and source_effect and factor are unused
         Max
     };
 

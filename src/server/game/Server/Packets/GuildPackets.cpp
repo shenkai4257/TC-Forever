@@ -44,7 +44,9 @@ WorldPacket const* QueryGuildInfoResponse::Write()
         _worldPacket << uint32(Info->BorderStyle);
         _worldPacket << uint32(Info->BorderColor);
         _worldPacket << uint32(Info->BackgroundColor);
-        _worldPacket << int32(0);   // Classic 1.60 (reader rva 0xA235E0 in 70058): a sixth emblem int32 before the ranks
+        // Classic 1.60 (reader rva 0xA235E0 in 70058): a sixth emblem int32 before the ranks. Live 71139 sends 2 in every answer
+        // (303 of 303, crested guilds and guilds without a crest alike); with 0 the client drops a freshly saved crest.
+        _worldPacket << int32(2);
         for (GuildInfo::GuildInfoRank const& rank : Info->Ranks)
         {
             _worldPacket << uint32(rank.RankID);

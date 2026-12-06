@@ -26,8 +26,10 @@ EndScriptData */
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Containers.h"
+#include "Creature.h"
 #include "DB2Stores.h"
 #include "Language.h"
+#include "Map.h"
 #include "MapManager.h"
 #include "ObjectMgr.h"
 #include "PhasingHandler.h"
@@ -38,6 +40,8 @@ EndScriptData */
 #include "Transport.h"
 #include "Util.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <vector>
 
 using namespace Trinity::ChatCommands;
 
@@ -51,7 +55,9 @@ public:
         static ChatCommandTable goCommandTable =
         {
             { "creature",           HandleGoCreatureSpawnIdCommand,         rbac::RBAC_PERM_COMMAND_GO,             Console::No },
-            { "creature id",        HandleGoCreatureCIdCommand,             rbac::RBAC_PERM_COMMAND_GO,             Console::No },
+            { "creature id",        HandleGoCreatureEntryCommand,           rbac::RBAC_PERM_COMMAND_GO,             Console::No },
+            { "creature spawn",     HandleGoCreatureSpawnCommand,            rbac::RBAC_PERM_COMMAND_GO,             Console::No },
+            { "creature spawn id",  HandleGoCreatureCIdCommand,              rbac::RBAC_PERM_COMMAND_GO,             Console::No },
             { "gameobject",         HandleGoGameObjectSpawnIdCommand,       rbac::RBAC_PERM_COMMAND_GO,             Console::No },
             { "gameobject id",      HandleGoGameObjectGOIdCommand,          rbac::RBAC_PERM_COMMAND_GO,             Console::No },
             { "graveyard",          HandleGoGraveyardCommand,               rbac::RBAC_PERM_COMMAND_GO,             Console::No },
@@ -101,34 +107,94 @@ public:
 
     static bool HandleGoCreatureSpawnIdCommand(ChatHandler* handler, Variant<Hyperlink<creature>, ObjectGuid::LowType> spawnId)
     {
-        CreatureData const* spawnpoint = sObjectMgr->GetCreatureData(spawnId);
-        if (!spawnpoint)
+        // Not loaded on this map (another map, or a far grid): the spawn point, as before.
+        Creature* creature = handler->GetCreatureFromPlayerMapByDbGuid(spawnId);
+        if (!creature)
+            return HandleGoCreatureSpawnCommand(handler, spawnId);
+
+        return DoTeleport(handler, creature->GetPosition(), creature->GetMapId());
+    }
+
+    static bool HandleGoCreatureEntryCommand(ChatHandler* handler, Variant<Hyperlink<creature_entry>, uint32> cId, Optional<uint32> index = std::nullopt)
+    {
+        uint32 const recordIndex = index.value_or(1);
+        if (recordIndex == 0)
+        {
+            handler->SendSysMessage("Record index must be at least 1.");
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
+        std::vector<Creature*> matchingCreatures;
+        for (auto const& [_, creature] : handler->GetSession()->GetPlayer()->GetMap()->GetCreatureBySpawnIdStore())
+        {
+            if (creature->GetEntry() == *cId)
+                matchingCreatures.push_back(creature);
+        }
+
+        std::ranges::sort(matchingCreatures, {}, &Creature::GetSpawnId);
+
+        // None loaded on this map (another map, or a far grid): the database spawn point, as before, so `.go creature id`
+        // still reaches a creature anywhere in the world.
+        if (matchingCreatures.empty())
+            return HandleGoCreatureEntrySpawnCommand(handler, *cId, index);
+
+        if (recordIndex > matchingCreatures.size())
+        {
+            handler->PSendSysMessage("Only %u live creature(s) exist for creature entry %u on this map.", uint32(matchingCreatures.size()), uint32(*cId));
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
+        Creature* creature = matchingCreatures[recordIndex - 1];
+        return DoTeleport(handler, creature->GetPosition(), creature->GetMapId());
+    }
+
+    static bool HandleGoCreatureEntrySpawnCommand(ChatHandler* handler, uint32 creatureEntry, Optional<uint32> index = std::nullopt)
+    {
+        uint32 const recordIndex = index.value_or(1);
+        if (recordIndex == 0)
+        {
+            handler->SendSysMessage("Record index must be at least 1.");
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
+        std::vector<std::pair<ObjectGuid::LowType, CreatureData const*>> matchingSpawns;
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+        {
+            if (data.id == creatureEntry)
+                matchingSpawns.emplace_back(spawnId, &data);
+        }
+
+        std::ranges::sort(matchingSpawns, {}, &std::pair<ObjectGuid::LowType, CreatureData const*>::first);
+
+        if (matchingSpawns.empty())
         {
             handler->SendSysMessage(LANG_COMMAND_GOCREATNOTFOUND);
             handler->SetSentErrorMessage(true);
             return false;
         }
 
+        if (recordIndex > matchingSpawns.size())
+        {
+            handler->PSendSysMessage("Only %u spawn record(s) exist for creature entry %u.", uint32(matchingSpawns.size()), creatureEntry);
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
+        CreatureData const* spawnpoint = matchingSpawns[recordIndex - 1].second;
         return DoTeleport(handler, spawnpoint->spawnPoint, spawnpoint->mapId);
     }
 
-    static bool HandleGoCreatureCIdCommand(ChatHandler* handler, Variant<Hyperlink<creature_entry>, uint32> cId)
+    static bool HandleGoCreatureCIdCommand(ChatHandler* handler, Variant<Hyperlink<creature_entry>, uint32> cId, Optional<uint32> index = std::nullopt)
     {
-        CreatureData const* spawnpoint = nullptr;
-        for (auto const& pair : sObjectMgr->GetAllCreatureData())
-        {
-            if (pair.second.id != *cId)
-                continue;
+        return HandleGoCreatureEntrySpawnCommand(handler, *cId, index);
+    }
 
-            if (!spawnpoint)
-                spawnpoint = &pair.second;
-            else
-            {
-                handler->SendSysMessage(LANG_COMMAND_GOCREATMULTIPLE);
-                break;
-            }
-        }
-
+    static bool HandleGoCreatureSpawnCommand(ChatHandler* handler, Variant<Hyperlink<creature>, ObjectGuid::LowType> spawnId)
+    {
+        CreatureData const* spawnpoint = sObjectMgr->GetCreatureData(spawnId);
         if (!spawnpoint)
         {
             handler->SendSysMessage(LANG_COMMAND_GOCREATNOTFOUND);

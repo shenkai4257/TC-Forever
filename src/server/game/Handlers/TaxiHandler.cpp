@@ -29,6 +29,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "TaxiPackets.h"
 #include "TaxiPathGraph.h"
 
@@ -144,6 +145,7 @@ bool WorldSession::SendLearnNewTaxiNode(Creature* unit)
         SendPacket(data.Write());
 
         GetPlayer()->UpdateCriteria(CriteriaType::LearnTaxiNode, curloc);
+        sScriptMgr->OnPlayerDiscoverTaxi(GetPlayer(), curloc);
         return true;
     }
     else
@@ -153,7 +155,10 @@ bool WorldSession::SendLearnNewTaxiNode(Creature* unit)
 void WorldSession::SendDiscoverNewTaxiNode(uint32 nodeid)
 {
     if (GetPlayer()->m_taxi.SetTaximaskNode(nodeid))
+    {
         SendPacket(WorldPackets::Taxi::NewTaxiPath(nodeid).Write());
+        sScriptMgr->OnPlayerDiscoverTaxi(GetPlayer(), nodeid);
+    }
 }
 
 void WorldSession::HandleActivateTaxiOpcode(WorldPackets::Taxi::ActivateTaxi& activateTaxi)

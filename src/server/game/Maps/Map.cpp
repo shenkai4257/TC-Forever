@@ -68,6 +68,8 @@
 #include "WorldStateMgr.h"
 #include "WorldStatePackets.h"
 #include <boost/heap/fibonacci_heap.hpp>
+#include <mutex>
+#include <set>
 #include <sstream>
 
 #define DEFAULT_GRID_EXPIRY     300
@@ -1834,6 +1836,17 @@ void Map::AddDoor(GameObject* door)
 {
     _doors.insert(door);
     _closedDoorsChanged = true;
+    // A door with no collision model is not in the closed doors (PublishClosedDoors) nor in line of sight: everything walks and plans
+    // through it shut. Said once per map and entry, as "server": the stock config shows its INFO lines, not those of "maps".
+    if (!door->m_model)
+    {
+        static std::mutex s_mutex;
+        static std::set<std::pair<uint32, uint32>> s_said;
+        std::scoped_lock lock(s_mutex);
+        if (s_said.emplace(GetId(), door->GetEntry()).second)
+            TC_LOG_INFO("server", "Map {}: door {} ({}, display {}) has no collision model, so paths and line of sight go through it shut",
+                GetId(), door->GetEntry(), door->GetGOInfo()->name, door->GetDisplayId());
+    }
 }
 
 void Map::RemoveDoor(GameObject* door)
@@ -3148,8 +3161,8 @@ TransferAbortParams InstanceMap::CannotEnter(Player* player)
     if (player->IsGameMaster())
         return Map::CannotEnter(player);
 
-    // cannot enter if the instance is full (player cap), GMs don't count
-    uint32 maxPlayers = GetMaxPlayers();
+    // cannot enter if the instance is full (player cap, raised by Instance.MaxPlayers.*), GMs don't count
+    uint32 maxPlayers = GetPlayerCapacity();
     if (GetPlayersCountExceptGMs() >= maxPlayers)
     {
         TC_LOG_WARN("maps", "MAP: Instance '{}' of map '{}' cannot have more than '{}' players. Player '{}' rejected", GetInstanceId(), GetMapName(), maxPlayers, player->GetName());
@@ -3158,7 +3171,7 @@ TransferAbortParams InstanceMap::CannotEnter(Player* player)
 
     // cannot enter while an encounter is in progress (unless this is a relog, in which case it is permitted); a companion bot is let in:
     // its owner calls it to the fight (otherwise the whole companion group stays outside "encounter in progress" while the owner is inside)
-    if (!player->IsLoading() && !player->GetSession()->IsBot() && IsRaid() && GetInstanceScript() && GetInstanceScript()->IsEncounterInProgress())
+    if (!player->IsLoading() && !player->GetSession()->IsBot() && IsRaid() && IsEncounterInProgress())
         return TRANSFER_ABORT_ZONE_IN_COMBAT;
 
     if (i_instanceLock)
@@ -3316,31 +3329,48 @@ void InstanceMap::CreateInstanceData()
         i_data = sScriptMgr->CreateInstanceData(this);
     }
 
-    if (!i_data)
-        return;
-
     if (!i_instanceLock || i_instanceLock->IsNew())
     {
-        i_data->Create();
+        if (i_data)
+            i_data->Create();
         return;
     }
 
     MapDb2Entries entries{ GetEntry(), GetMapDifficulty() };
     if (!entries.IsInstanceIdBound() && !IsRaid() && !entries.MapDifficulty->IsRestoringDungeonState() && i_owningGroupRef.isValid())
     {
-        i_data->Create();
+        if (i_data)
+            i_data->Create();
         return;
     }
 
+    // an existing save is restored from the lock; keep its payload for the load hook even when no script claims it
     InstanceLockData const* lockData = i_instanceLock->GetInstanceInitializationData();
+    i_savedData = lockData->Data;
+
+    if (!i_data)
+        return;
+
     i_data->SetEntranceLocation(lockData->EntranceWorldSafeLocId);
-    if (!lockData->Data.empty())
+    if (!i_savedData.empty())
     {
         TC_LOG_DEBUG("maps", "Loading instance data for `{}` with id {}", sObjectMgr->GetScriptName(i_script_id), i_InstanceId);
-        i_data->Load(lockData->Data.c_str());
+        i_data->Load(i_savedData.c_str());
     }
     else
         i_data->Create();
+}
+
+void InstanceMap::NotifyInstanceLoad()
+{
+    sScriptMgr->OnInstanceMapLoad(this, i_savedData.empty() ? nullptr : i_savedData.c_str());
+    i_savedData.clear();
+    i_savedData.shrink_to_fit();
+}
+
+bool InstanceMap::IsEncounterInProgress()
+{
+    return (i_data && i_data->IsEncounterInProgress()) || sScriptMgr->OnInstanceEncounterCheck(this);
 }
 
 void InstanceMap::TrySetOwningGroup(Group* group)
@@ -3762,6 +3792,13 @@ uint32 InstanceMap::GetMaxPlayers() const
         return mapDiff->MaxPlayers;
 
     return GetEntry()->MaxPlayers;
+}
+
+uint32 InstanceMap::GetPlayerCapacity() const
+{
+    uint32 const own = GetMaxPlayers();
+    uint32 const configured = sWorld->getIntConfig(IsRaid() ? CONFIG_INSTANCE_MAX_PLAYERS_RAID : CONFIG_INSTANCE_MAX_PLAYERS_DUNGEON);
+    return std::max(own, configured);
 }
 
 TeamId InstanceMap::GetTeamIdInInstance() const

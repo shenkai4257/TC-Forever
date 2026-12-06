@@ -1,4 +1,4 @@
--- SIN's fix (1amcoff1n), Quest and World Fixes for 0.1.36, file 2026_11_14_01 renamed. Taken out (held or not taken):
+-- Contributed fix, Quest and World Fixes for 0.1.36, file 2026_11_14_01 renamed. Taken out (held or not taken):
 -- the Banner of the Fallen quest rows, the 273/1699 -1 objective delete, the Snowbound map pin and focus move, Gar'im's move,
 -- and the Ylva banner script names and Headsplitter delete.
 -- Forever Bots 0.1.36 local_quest_and_spawn_repairs. Client build 70938.

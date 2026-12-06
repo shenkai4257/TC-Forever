@@ -746,6 +746,8 @@ class TC_GAME_API SpellMgr
         uint32 GetClassicVersusGroups(Unit const* target) const;
         // The factor spellId's row of this kind applies against target, 1 when it has none or the target is not one of its enemies
         float GetClassicVersusFactor(uint32 spellId, ClassicVersusBonus::Kind kind, Unit const* target) const;
+        // True when the aura spellId procs only against some enemies (a ProcOnly row) and enemy is not one of them
+        bool IsClassicVersusProcExcluded(uint32 spellId, Unit const* enemy) const;
 
         SkillLineAbilityMapBounds GetSkillLineAbilityMapBounds(uint32 spell_id) const;
 
@@ -823,6 +825,7 @@ class TC_GAME_API SpellMgr
         void LoadClassicTwinChannels();                     // must be after LoadClassicSpellInfo (table classic_spell_twin: a twin of a channeled vanilla spell is channeled too)
         void LoadClassicSpellValues();                      // must be after LoadSpellInfoStore
         void LoadClassicSpellCosts();                       // must be after LoadSpellInfoStore
+        void LoadForeverSpellApShares();                    // must be after LoadSpellInfoStore (table forever_spell_ap_share)
         void LoadForeverVanillaAoe();                       // after LoadClassicSpellCosts; Forever.VanillaAoE tooltips
         void LoadClassicCrateBundles();                     // must be after LoadSpellInfoStore and LoadItemTemplates
         void LoadClassicVersusBonus();                      // must be after LoadSpellInfoStore and LoadSpellProcs (tables spell_versus_bonus, creature_versus_group)

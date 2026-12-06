@@ -174,6 +174,7 @@ World::World()
     mail_timer = 0;
     mail_timer_expires = 0;
     blackmarket_timer = 0;
+    m_dayCycleShownDay = -1;
 
     m_isClosed = false;
 
@@ -738,6 +739,7 @@ void World::LoadConfigSettings(bool reload)
         // and flooded the console ("Missing name Pathfinding.PetLiquidCost", 0.1.37.1)
         { .Name = "Pathfinding.PreferRoads"sv, .DefaultValue = false, .Index = CONFIG_PATHFINDING_PREFER_ROADS },
         { .Name = "Classic.Hardcore"sv, .DefaultValue = false, .Index = CONFIG_CLASSIC_HARDCORE, .Reloadable = false },
+        { .Name = "Classic.PetGearScaling"sv, .DefaultValue = true, .Index = CONFIG_CLASSIC_PET_GEAR_SCALING },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<uint32, INT_CONFIG_VALUE_COUNT> ints =
@@ -807,10 +809,14 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "ResetSchedule.WeekDay"sv, .DefaultValue = 2, .Index = CONFIG_RESET_SCHEDULE_WEEK_DAY, .Min = 0, .Max = 6 },
         { .Name = "ResetSchedule.Hour"sv, .DefaultValue = 8, .Index = CONFIG_RESET_SCHEDULE_HOUR, .Min = 0, .Max = 23 },
         { .Name = "Instance.UnloadDelay"sv, .DefaultValue = 30 * MINUTE * IN_MILLISECONDS, .Index = CONFIG_INSTANCE_UNLOAD_DELAY },
+        // 0 = the map's own player count (MapDifficulty); a larger value raises how many players an instance takes, never lowers it.
+        // 40 is the most a group (raid) holds. See InstanceMap::GetPlayerCapacity.
+        { .Name = "Instance.MaxPlayers.Dungeon"sv, .DefaultValue = 0, .Index = CONFIG_INSTANCE_MAX_PLAYERS_DUNGEON, .Min = 0, .Max = 40 },
+        { .Name = "Instance.MaxPlayers.Raid"sv, .DefaultValue = 0, .Index = CONFIG_INSTANCE_MAX_PLAYERS_RAID, .Min = 0, .Max = 40 },
         { .Name = "Quests.DailyResetTime"sv, .DefaultValue = 3, .Index = CONFIG_DAILY_QUEST_RESET_TIME_HOUR, .Min = 0, .Max = 23 },
         { .Name = "Quests.WeeklyResetWDay"sv, .DefaultValue = 3, .Index = CONFIG_WEEKLY_QUEST_RESET_TIME_WDAY, .Min = 0, .Max = 6 },
         { .Name = "MaxPrimaryTradeSkill"sv, .DefaultValue = 2, .Index = CONFIG_MAX_PRIMARY_TRADE_SKILL },
-        { .Name = "MinPetitionSigns"sv, .DefaultValue = 4, .Index = CONFIG_MIN_PETITION_SIGNS, .Max = 4 },
+        { .Name = "MinPetitionSigns"sv, .DefaultValue = 4, .Index = CONFIG_MIN_PETITION_SIGNS, .Max = 9 },
         { .Name = "GM.LoginState"sv, .DefaultValue = 2, .Index = CONFIG_GM_LOGIN_STATE },
         { .Name = "GM.Visible"sv, .DefaultValue = 2, .Index = CONFIG_GM_VISIBLE_STATE },
         { .Name = "GM.Chat"sv, .DefaultValue = 2, .Index = CONFIG_GM_CHAT },
@@ -947,6 +953,8 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "Classic.Respawn.Level31to60Pct"sv, .DefaultValue = 100, .Index = CONFIG_CLASSIC_RESPAWN_LEVEL_31_60_PCT, .Min = 10, .Max = 1000 },
         { .Name = "Classic.CreatureHealth.RaiseFromLevel"sv, .DefaultValue = 20, .Index = CONFIG_CLASSIC_CREATURE_HEALTH_RAISE_FROM_LEVEL, .Min = 1, .Max = 59 },
         { .Name = "Classic.CreatureHealth.RaiseAt60Pct"sv, .DefaultValue = 20, .Index = CONFIG_CLASSIC_CREATURE_HEALTH_RAISE_AT_60_PCT, .Max = 200 },
+        { .Name = "Classic.EnemyDamage.OutdoorPct"sv, .DefaultValue = 20, .Index = CONFIG_CLASSIC_ENEMY_DAMAGE_OUTDOOR_PCT, .Max = 200 },
+        { .Name = "Classic.EnemyDamage.HighDungeonPct"sv, .DefaultValue = 10, .Index = CONFIG_CLASSIC_ENEMY_DAMAGE_HIGH_DUNGEON_PCT, .Max = 200 },
         { .Name = "Forever.DayCycle.Speed"sv, .DefaultValue = 1, .Index = CONFIG_FOREVER_DAY_CYCLE_SPEED, .Min = DayCycle::MinSpeed, .Max = DayCycle::MaxSpeed, .Reloadable = false },
     } };
 
@@ -992,6 +1000,25 @@ void World::LoadConfigSettings(bool reload)
         { .Name = "Pathfinding.RoadCostMounted"sv, .DefaultValue = 0.35f, .Index = CONFIG_PATHFINDING_ROAD_COST_MOUNTED },
         { .Name = "Pathfinding.SlopeCoefficient"sv, .DefaultValue = 0.0f, .Index = CONFIG_PATHFINDING_SLOPE_COEFFICIENT },
         { .Name = "Pathfinding.PetLiquidCost"sv, .DefaultValue = 2.5f, .Index = CONFIG_PATHFINDING_PET_LIQUID_COST },
+        // WoW Forever pet gear scaling — see Classic.PetGearScaling (master switch). Verified coefficients ship as
+        // defaults; anything the community could not measure on official stays at a conservative value and is
+        // marked UNVERIFIED so a better number lands as a conf edit, not a rebuild
+        { .Name = "Classic.PetGearScaling.StaminaHealth"sv, .DefaultValue = 2.0f, .Index = CONFIG_CLASSIC_PET_SCALING_STAM_HEALTH, .Min = 0.0f, .Max = 10.0f },
+        { .Name = "Classic.PetGearScaling.ArmorPct"sv, .DefaultValue = 0.30f, .Index = CONFIG_CLASSIC_PET_SCALING_ARMOR, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.AttackPowerPct"sv, .DefaultValue = 0.10f, .Index = CONFIG_CLASSIC_PET_SCALING_ATTACK_POWER, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.CritPct"sv, .DefaultValue = 1.0f, .Index = CONFIG_CLASSIC_PET_SCALING_CRIT, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.HitPct"sv, .DefaultValue = 1.0f, .Index = CONFIG_CLASSIC_PET_SCALING_HIT, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.ExpertisePct"sv, .DefaultValue = 1.0f, .Index = CONFIG_CLASSIC_PET_SCALING_EXPERTISE, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.ResistancePct"sv, .DefaultValue = 0.4f, .Index = CONFIG_CLASSIC_PET_SCALING_RESISTANCE, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.DamageDonePct"sv, .DefaultValue = 0.125f, .Index = CONFIG_CLASSIC_PET_SCALING_DAMAGE_DONE, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.HastePct"sv, .DefaultValue = 1.0f, .Index = CONFIG_CLASSIC_PET_SCALING_HASTE, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.DodgePct"sv, .DefaultValue = 1.0f, .Index = CONFIG_CLASSIC_PET_SCALING_DODGE, .Min = 0.0f, .Max = 1.0f },
+        // demon slots whose official coefficients were never published (WotLK-era guesses marked UNVERIFIED in conf.dist)
+        { .Name = "Classic.PetGearScaling.DemonSpellPowerToAP"sv, .DefaultValue = 0.57f, .Index = CONFIG_CLASSIC_PET_SCALING_DEMON_SPELL_AP, .Min = 0.0f, .Max = 2.0f },
+        { .Name = "Classic.PetGearScaling.DemonSpellPowerToDamage"sv, .DefaultValue = 0.15f, .Index = CONFIG_CLASSIC_PET_SCALING_DEMON_SPELL_DAMAGE, .Min = 0.0f, .Max = 2.0f },
+        { .Name = "Classic.PetGearScaling.DemonIntPct"sv, .DefaultValue = 0.3f, .Index = CONFIG_CLASSIC_PET_SCALING_DEMON_INT, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.DemonManaRegenPct"sv, .DefaultValue = 1.0f, .Index = CONFIG_CLASSIC_PET_SCALING_DEMON_REGEN, .Min = 0.0f, .Max = 1.0f },
+        { .Name = "Classic.PetGearScaling.DemonHealingDonePct"sv, .DefaultValue = 0.0f, .Index = CONFIG_CLASSIC_PET_SCALING_DEMON_HEALING, .Min = 0.0f, .Max = 1.0f },
     } };
 
     static constexpr ConfigOptionLoadDefinitionArray<float, MAX_RATES> rates =
@@ -1500,6 +1527,7 @@ bool World::SetInitialWorldSettings()
     sSpellMgr->LoadClassicSpellEffects();
     sSpellMgr->LoadClassicSpellValues();
     sSpellMgr->LoadClassicSpellCosts();
+    sSpellMgr->LoadForeverSpellApShares();
     sSpellMgr->LoadForeverVanillaAoe();
 
     TC_LOG_INFO("server.loading", "Loading SkillLineAbilityMultiMap Data...");
@@ -2145,6 +2173,8 @@ bool World::SetInitialWorldSettings()
 
     m_timers[WUPDATE_CHANNEL_SAVE].SetInterval(getIntConfig(CONFIG_PRESERVE_CUSTOM_CHANNEL_INTERVAL) * MINUTE * IN_MILLISECONDS);
 
+    m_timers[WUPDATE_DAY_CYCLE].SetInterval(IN_MILLISECONDS);   // the sky's midnight, checked every second (UpdateDayCycle)
+
     //to set mailtimer to return mails every day between 4 and 5 am
     //mailtimer is increased when updating auctions
     //one second is 1000 -(tested on win system)
@@ -2317,6 +2347,12 @@ void World::Update(uint32 diff)
             m_timers[i].Update(diff);
         else
             m_timers[i].SetCurrent(0);
+    }
+
+    if (m_timers[WUPDATE_DAY_CYCLE].Passed())
+    {
+        m_timers[WUPDATE_DAY_CYCLE].Reset();
+        UpdateDayCycle();
     }
 
     ///- Update Who List Storage
@@ -3053,6 +3089,28 @@ void World::_UpdateGameTime()
             ShutdownMsg();
         }
     }
+}
+
+// The client moves its own date on each time the sky's clock it was given passes midnight (DayCycle::ShownDay), which at
+// Forever.DayCycle.Speed 2 or more happens several times a real day: its date, calendar and holidays ran days ahead of the
+// realm's until the next login. Sending the clock again then puts the realm's date back; the hour sent is the one the client
+// shows already, so the sky does not jump. At speed 1 this is the realm's own midnight. Characters on .time day / night get
+// it too: their clock stands still, and without it their date would stay the day they logged in.
+void World::UpdateDayCycle()
+{
+    int64 const shownDay = DayCycle::ShownDay(int64(GameTime::GetLocalGameTime()), getIntConfig(CONFIG_FOREVER_DAY_CYCLE_SPEED));
+    if (shownDay == m_dayCycleShownDay)
+        return;
+
+    bool const first = m_dayCycleShownDay < 0;
+    m_dayCycleShownDay = shownDay;
+    if (first)
+        return;   // every player got the clock at login
+
+    for (auto const& [accountId, session] : m_sessions)
+        if (Player* player = session ? session->GetPlayer() : nullptr)
+            if (player->IsInWorld())
+                player->SendDayCycle();
 }
 
 /// Shutdown the server

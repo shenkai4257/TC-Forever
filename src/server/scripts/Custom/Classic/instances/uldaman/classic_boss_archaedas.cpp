@@ -70,6 +70,12 @@ struct classic_boss_archaedas : public ScriptedAI
     void Reset() override
     {
         Initialize();
+        // Asleep in stone until the Altar of Archaedas wakes him. VMaNGOS has the immune flags on his template and only sets the
+        // uninteractible flag here; our template (live data) has unit_flags 0, so only the uninteractible flag was set. The altar's
+        // IN_PROGRESS only wakes him (Awaken + SetUnFrozenState) while he is immune, so he never woke: he still aggroed by sight and
+        // fought with the uninteractible flag on, and neither players nor bots could target him back (Discord 1577768190388338728).
+        me->SetImmuneToPC(true);
+        me->SetImmuneToNPC(true);
         me->SetUninteractible(true);                        // VMaNGOS UNIT_FLAG_UNINTERACTIBLE
     }
 

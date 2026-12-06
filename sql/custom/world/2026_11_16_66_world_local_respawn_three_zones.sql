@@ -1,4 +1,4 @@
--- SIN's change (1amcoff1n), Respawn All OpenWorld for 0.1.35, part 01-three-zones/apply.sql. Off unless Respawn.DynamicMode = 1
+-- Contributed change, Respawn All OpenWorld for 0.1.35, part 01-three-zones/apply.sql. Off unless Respawn.DynamicMode = 1
 -- (worldserver.conf, default 0): this file only puts the spawns in spawn group 901035 (dynamic rate flag).
 -- Forever Bots 0.1.35, run in the world database, MySQL 8.
 CREATE TEMPORARY TABLE respawn45_candidates (guid BIGINT UNSIGNED PRIMARY KEY, map_id INT UNSIGNED, entry INT UNSIGNED);

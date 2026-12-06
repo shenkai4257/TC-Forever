@@ -49,7 +49,8 @@ enum ClassicDireMaulData
 
     DATA_TANNIN_LOOTED            = 13,
     DATA_DREADSTEED_RITUAL_PLAYER = 14,   // SetGuidData / GetGuidData
-    DATA_FINAL_GUARD_ALIVE_COUNT  = 15
+    DATA_FINAL_GUARD_ALIVE_COUNT  = 15,
+    DATA_TRIBUTE_PENALTY          = 16    // SetData adds one penalty, GetData returns the count
 };
 
 enum ClassicDireMaulCreatures

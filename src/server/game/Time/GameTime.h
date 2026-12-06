@@ -31,6 +31,9 @@ namespace GameTime
     // Current server time (unix) in seconds
     TC_GAME_API time_t GetGameTime();
 
+    // Current server time in seconds since 1970 as read on the realm's wall clock (GetGameTime plus the realm's zone offset)
+    TC_GAME_API time_t GetLocalGameTime();
+
     // Milliseconds since server start
     TC_GAME_API uint32 GetGameTimeMS();
 

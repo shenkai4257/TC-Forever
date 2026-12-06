@@ -21,13 +21,14 @@
 //
 // Relic Guardian (260326): spawns uninteractible (template unit_flags) next to the Archival Panel (640041, a QUICK_OPEN button that
 // anyone can use). Its two official yells are "Archival process suspended. Initializing stabilization protocol." and "Stabilization
-// resolved. Defensive measures reactivated." (BroadcastText 310733 / 310735). INFERRED, no sniff of the fight: using the panel
-// suspends the archiving, the first yell plays, and after the stabilization the second yell plays and the Guardian fights the
-// player who used the panel. After a wipe it goes back to sleep and the
-// panel wakes it again. Its death drops the Titan Relic that starts Elder Knowledge (Horde) or Lost Relic Carry (Alliance).
-// Its abilities are real live data: Thunderclap, Arcing Smash and Knock Away. Data from Efficient Games
-// (https://efficient.games), licensed under CC BY 4.0 (EG Link output for 70862, spell casts seen on live kills). Changed: only
-// the spell ids are taken; the timers are INFERRED from the cast counts (6, 15 and 6 casts over 3 kills).
+// resolved. Defensive measures reactivated." (BroadcastText 310733 / 310735). Live (Karrz's capture of 28 Nov, one kill): using
+// the panel plays the first yell, the second follows 7.7 s later, and the fight starts 8.7 s after that. Here the Guardian can be
+// pulled from the second yell on, and if nobody has pulled it 8.7 s later it attacks the player who used the panel. After a wipe
+// it goes back to sleep and the panel wakes it again. Its death drops the Titan Relic that starts Elder Knowledge (Horde) or Lost Relic Carry (Alliance).
+// Its abilities: Thunderclap, Arcing Smash and Knock Away came first from Efficient Games (https://efficient.games), licensed
+// under CC BY 4.0 (EG Link output for 70862, spell casts seen on live kills; only the spell ids were taken). The timers and War
+// Stomp come from the 28 Nov capture (58.6 s kill): Arcing Smash at 1.8, 25.8, 35.6, 36.8 s; Knock Away at 17.2, 52.7 s;
+// Thunderclap at 20.9, 38.0 s; War Stomp at 29.5 s. One kill, so the ranges are set around those times.
 
 #include "ScriptMgr.h"
 #include "Creature.h"
@@ -81,17 +82,21 @@ enum ClassicRelicGuardianMisc : int32
     EVENT_RELIC_GUARDIAN_DEFEND = 1,
     EVENT_RELIC_GUARDIAN_THUNDERCLAP,
     EVENT_RELIC_GUARDIAN_ARCING_SMASH,
-    EVENT_RELIC_GUARDIAN_KNOCK_AWAY
+    EVENT_RELIC_GUARDIAN_KNOCK_AWAY,
+    EVENT_RELIC_GUARDIAN_WAR_STOMP,
+    EVENT_RELIC_GUARDIAN_ATTACK
 };
 
 enum ClassicRelicGuardianSpells : uint32
 {
     SPELL_RELIC_GUARDIAN_THUNDERCLAP = 8078,
     SPELL_RELIC_GUARDIAN_ARCING_SMASH = 8374,
-    SPELL_RELIC_GUARDIAN_KNOCK_AWAY = 10101
+    SPELL_RELIC_GUARDIAN_KNOCK_AWAY = 10101,
+    SPELL_RELIC_GUARDIAN_WAR_STOMP = 11876
 };
 
-constexpr Milliseconds RelicGuardianStabilizationTime = 5s;     // INFERRED: the time between the two yells is not known
+constexpr Milliseconds RelicGuardianStabilizationTime = 7700ms; // live 11-28: the second yell 7.7 s after the first
+constexpr Milliseconds RelicGuardianAttackDelay = 8700ms;        // live 11-28: the fight 8.7 s after the second yell
 constexpr float RelicGuardianPanelRange = 40.0f;                // the panel stands 19 yd from the Guardian
 }
 
@@ -174,9 +179,12 @@ struct classic_boss_relic_guardian : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_ARCING_SMASH, 4s);       // INFERRED timers
-        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_THUNDERCLAP, 8s);
-        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_KNOCK_AWAY, 12s);
+        _events.Reset();
+        _waking = false;
+        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_ARCING_SMASH, 1500ms, 2500ms);
+        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_KNOCK_AWAY, 16s, 18s);
+        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_THUNDERCLAP, 20s, 22s);
+        _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_WAR_STOMP, 28s, 31s);
     }
 
     void UpdateAI(uint32 diff) override
@@ -191,9 +199,10 @@ struct classic_boss_relic_guardian : public ScriptedAI
             {
                 switch (ev)
                 {
-                    case EVENT_RELIC_GUARDIAN_ARCING_SMASH: DoCastVictim(SPELL_RELIC_GUARDIAN_ARCING_SMASH); _events.Repeat(6s, 9s); break;
-                    case EVENT_RELIC_GUARDIAN_THUNDERCLAP: DoCastSelf(SPELL_RELIC_GUARDIAN_THUNDERCLAP); _events.Repeat(14s, 18s); break;
-                    case EVENT_RELIC_GUARDIAN_KNOCK_AWAY: DoCastVictim(SPELL_RELIC_GUARDIAN_KNOCK_AWAY); _events.Repeat(15s, 20s); break;
+                    case EVENT_RELIC_GUARDIAN_ARCING_SMASH: DoCastVictim(SPELL_RELIC_GUARDIAN_ARCING_SMASH); _events.Repeat(10s, 24s); break;
+                    case EVENT_RELIC_GUARDIAN_THUNDERCLAP: DoCastSelf(SPELL_RELIC_GUARDIAN_THUNDERCLAP); _events.Repeat(16s, 18s); break;
+                    case EVENT_RELIC_GUARDIAN_KNOCK_AWAY: DoCastVictim(SPELL_RELIC_GUARDIAN_KNOCK_AWAY); _events.Repeat(34s, 37s); break;
+                    case EVENT_RELIC_GUARDIAN_WAR_STOMP: DoCastSelf(SPELL_RELIC_GUARDIAN_WAR_STOMP); _events.Repeat(30s, 35s); break;
                     default: break;
                 }
             }
@@ -201,20 +210,29 @@ struct classic_boss_relic_guardian : public ScriptedAI
             return;
         }
 
-        if (_events.ExecuteEvent() == EVENT_RELIC_GUARDIAN_DEFEND)
+        while (uint32 ev = _events.ExecuteEvent())
         {
-            Talk(SAY_RELIC_GUARDIAN_STABILIZATION_END);
-            me->SetUninteractible(false);
-            me->SetReactState(REACT_AGGRESSIVE);
+            if (ev == EVENT_RELIC_GUARDIAN_DEFEND)
+            {
+                // From the second yell on it can be pulled; it attacks by itself only after RelicGuardianAttackDelay.
+                Talk(SAY_RELIC_GUARDIAN_STABILIZATION_END);
+                me->SetUninteractible(false);
+                me->SetReactState(REACT_AGGRESSIVE);
+                _events.ScheduleEvent(EVENT_RELIC_GUARDIAN_ATTACK, RelicGuardianAttackDelay);
+            }
+            else if (ev == EVENT_RELIC_GUARDIAN_ATTACK)
+            {
+                Player* target = ObjectAccessor::GetPlayer(*me, _waker);
+                if (!target || !target->IsAlive() || !me->IsValidAttackTarget(target))
+                    target = me->SelectNearestPlayer(RelicGuardianPanelRange);
 
-            Player* target = ObjectAccessor::GetPlayer(*me, _waker);
-            if (!target || !target->IsAlive() || !me->IsValidAttackTarget(target))
-                target = me->SelectNearestPlayer(RelicGuardianPanelRange);
-
-            if (target)
-                AttackStart(target);
-            else
-                Sleep();                // nobody left at the panel: back to archiving
+                if (target)
+                    AttackStart(target);
+                else
+                    Sleep();            // nobody left at the panel: back to archiving
+            }
+            if (me->IsEngaged())
+                break;
         }
 
         UpdateVictim();

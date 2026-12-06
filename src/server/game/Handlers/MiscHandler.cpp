@@ -568,15 +568,17 @@ void WorldSession::HandleResurrectResponse(WorldPackets::Misc::ResurrectResponse
 
     if (Player* ressPlayer = ObjectAccessor::GetPlayer(*GetPlayer(), packet.Resurrecter))
     {
-        if (InstanceScript* instance = ressPlayer->GetInstanceScript())
+        if (InstanceMap* instanceMap = ressPlayer->GetMap()->ToInstanceMap())
         {
-            if (sWorld->getBoolConfig(CONFIG_INSTANCE_COMBAT_RES_LIMIT) && instance->IsEncounterInProgress())
-            {
-                if (!instance->GetCombatResurrectionCharges())
-                    return;
-                else
-                    instance->UseCombatResurrection();
-            }
+            // the charge pool lives on the instance script; without one the combat resurrection limit cannot apply
+            if (InstanceScript* instance = instanceMap->GetInstanceScript())
+                if (sWorld->getBoolConfig(CONFIG_INSTANCE_COMBAT_RES_LIMIT) && instanceMap->IsEncounterInProgress())
+                {
+                    if (!instance->GetCombatResurrectionCharges())
+                        return;
+                    else
+                        instance->UseCombatResurrection();
+                }
         }
     }
 
@@ -1303,6 +1305,10 @@ void WorldSession::HandleMountSetFavorite(WorldPackets::Misc::MountSetFavorite& 
 
 void WorldSession::HandleCloseInteraction(WorldPackets::Misc::CloseInteraction& closeInteraction)
 {
+    if (_player->PlayerTalkClass->GetInteractionData().SourceGuid == closeInteraction.SourceGuid ||
+        _player->GetStableMaster() == closeInteraction.SourceGuid)
+        _player->PlayerTalkClass->ResumeInteractionMovement(closeInteraction.SourceGuid);
+
     if (_player->PlayerTalkClass->GetInteractionData().IsLaunchedByQuest)
         _player->PlayerTalkClass->GetInteractionData().IsLaunchedByQuest = false;
     else if (_player->PlayerTalkClass->GetInteractionData().SourceGuid == closeInteraction.SourceGuid)

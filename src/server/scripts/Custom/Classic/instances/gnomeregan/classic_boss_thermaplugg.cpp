@@ -112,13 +112,16 @@ struct classic_boss_thermaplugg : public ScriptedAI
         if (_instance)
             _instance->SetData(TYPE_THERMAPLUGG, FAIL);
 
-        // Remove remaining bombs
-        for (ObjectGuid const& guid : _summonedBombGUIDs)
+        // Remove remaining bombs. An unsummon calls SummonedCreatureDespawn at once, which takes the bomb out of _summonedBombGUIDs:
+        // walking that list while despawning freed the node under the loop and crashed the server on every wipe with a bomb alive.
+        // Take the list first, then despawn from the copy.
+        std::list<ObjectGuid> bombs;
+        bombs.swap(_summonedBombGUIDs);
+        for (ObjectGuid const& guid : bombs)
         {
             if (Creature* bomb = me->GetMap()->GetCreature(guid))
                 bomb->DespawnOrUnsummon();
         }
-        _summonedBombGUIDs.clear();
     }
 
     void JustSummoned(Creature* summoned) override
@@ -151,7 +154,7 @@ struct classic_boss_thermaplugg : public ScriptedAI
             return;
 
         if (_instance)
-            _instance->DoActivateBombFace(urand(0, MAX_GNOME_FACES - 1));
+            _instance->DoActivateBombFace(urand(0, MAX_GNOME_FACES - 1), me, spellInfo->Id == SPELL_ACTIVATE_BOMB_B);
     }
 
     void UpdateAI(uint32 diff) override

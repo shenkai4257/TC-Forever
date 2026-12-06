@@ -1,6 +1,8 @@
 #include "tc_catch2.h"
 #include "IpAddress.h"
 #include "Realm.h"
+#include "ProtobufJSON.h"
+#include "RealmList.pb.h"
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 
@@ -64,4 +66,30 @@ TEST_CASE("A client from the network is not changed by the loopback rule", "[Rea
     realm.Addresses = { Addr("203.0.113.5") };
     realm.Port = ClosedLoopbackPort();
     CHECK(realm.GetAddressForClient(Addr("198.51.100.20")) == Addr("203.0.113.5"));
+}
+
+// Newer game clients (build 71309+) add a systemPlatformType field to RealmList.ClientInformation
+// that this proto does not declare. The JSON reader must tolerate (skip) a field the message does
+// not have instead of failing the whole login - standard protobuf forward compatibility. Before the
+// fix, an unknown field made JSON::Deserialize return false and the login was rejected.
+TEST_CASE("ClientInformation JSON carrying the client's systemPlatformType field still parses", "[ProtobufJSON]")
+{
+    JSON::RealmList::ClientInformation info;
+    REQUIRE(JSON::Deserialize(R"({"platform":5,"systemPlatformType":3})", &info));
+    CHECK(info.platform() == 5u);
+}
+
+TEST_CASE("An unknown field does not swallow the known field that follows it", "[ProtobufJSON]")
+{
+    JSON::RealmList::ClientInformation info;
+    REQUIRE(JSON::Deserialize(R"({"systemPlatformType":9,"platform":7})", &info));
+    CHECK(info.platform() == 7u);
+}
+
+TEST_CASE("Unknown object and array values are skipped whole, nested and all", "[ProtobufJSON]")
+{
+    JSON::RealmList::ClientInformation info;
+    REQUIRE(JSON::Deserialize(R"({"platform":1,"futureBlob":{"a":1,"b":[1,2,{"c":3}]},"type":2})", &info));
+    CHECK(info.platform() == 1u);
+    CHECK(info.type() == 2u);
 }

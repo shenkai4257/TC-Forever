@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "SpellScript.h"
 #include "zulgurub.h"
 #include "Unit.h"
@@ -50,11 +51,22 @@ enum AxeFlurry
 };
 
 // 24019 - Axe Flurry
+// The Gurubashi Axe Thrower's 10 s spin (24018) triggers this every second. Each pulse throws one axe (24020: damage and a
+// 2 s knockdown) at one enemy within the spell's 30 yards, not at every enemy: players describe the axes picking on a few
+// people in turn, while the rest of the group fights on. Hitting everyone each second kept the whole group stunned to a wipe.
+// INFERRED: one axe per pulse. The spell data sets no target limit (the 30 yd area is the server's to narrow), and no
+// source states the exact count; "a tendency to pick on the same few people" (Wowhead Classic comments) rules out all.
 class spell_zulgurub_axe_flurry : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_AXE_FLURRY });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (targets.size() > 1)
+            Trinity::Containers::RandomResize(targets, 1);
     }
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
@@ -64,6 +76,7 @@ class spell_zulgurub_axe_flurry : public SpellScript
 
     void Register() override
     {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_zulgurub_axe_flurry::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
         OnEffectHitTarget += SpellEffectFn(spell_zulgurub_axe_flurry::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };

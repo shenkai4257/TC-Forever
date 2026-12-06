@@ -1,9 +1,9 @@
--- SIN's fixes (1amcoff1n), Quest and World Fixes for 0.1.36, the rest of his file 2026_11_14_01 (put in on Karrz's word,
+-- Contributed fixes, Quest and World Fixes for 0.1.36, the rest of file 2026_11_14_01 (put in on Karrz's word,
 -- 2026-11-16): the Snowbound map pin and Ceramic Jar focus move, Gar'im in the cave, and the Ylva banner script names with the
--- Headsplitter delete. His statements as he wrote them.
+-- Headsplitter delete. The statements as contributed.
 START TRANSACTION;
 
--- Snowbound: the objective blob for the Ceramic Jar focus (from his quest_poi insert).
+-- Snowbound: the objective blob for the Ceramic Jar focus (from the contributed quest_poi insert).
 INSERT INTO quest_poi (QuestID,BlobIndex,Idx1,ObjectiveIndex,QuestObjectiveID,QuestObjectID,MapID,UiMapID,Flags)
 VALUES (86667,0,1,0,9400397,279379,0,1432,0)
 ON DUPLICATE KEY UPDATE QuestID=VALUES(QuestID);

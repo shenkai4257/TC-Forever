@@ -151,7 +151,11 @@ void AuraApplication::_InitFlags(Unit* caster, uint32 effMask)
         return GetEffectsToApply() & (1 << effect->GetEffIndex()) && Aura::EffectTypeNeedsSendingAmount(effect->GetAuraType());
     };
 
+    // WoW Forever: owner-power-scaling auras (pet scaling passives) don't carry
+    // SPELL_ATTR8_AURA_POINTS_ON_CLIENT in their data — mark them scalable so BuildUpdatePacket
+    // ships effect Points, which the client needs to display inherited amounts
     if (GetBase()->GetSpellInfo()->HasAttribute(SPELL_ATTR8_AURA_POINTS_ON_CLIENT)
+        || GetBase()->GetSpellInfo()->HasAttribute(SPELL_ATTR4_OWNER_POWER_SCALING)
         || std::ranges::any_of(GetBase()->GetAuraEffects(), effectNeedsAmount))
         _flags |= AFLAG_SCALABLE;
 }
@@ -2096,6 +2100,10 @@ float Aura::CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& event
         // ClassicVersusBonus.h). The enemy is the unit the wearer hit, or the one that hit the wearer.
         Unit* enemy = eventInfo.GetActor() == caster ? eventInfo.GetActionTarget() : eventInfo.GetActor();
         chance *= sSpellMgr->GetClassicVersusFactor(GetId(), ClassicVersusBonus::Kind::ProcChance, enemy);
+        // Classic 1.60: "Attacks against Furbolg have a chance to deal 105 Nature damage" (Scented Runewood Brooch): against anyone else
+        // it never procs (spell_versus_bonus kind 3)
+        if (sSpellMgr->IsClassicVersusProcExcluded(GetId(), enemy))
+            chance = 0.0f;
 
         // apply chance modifer aura, applies also to ppm chance (see improved judgement of light spell)
         if (Player* modOwner = caster->GetSpellModOwner())
@@ -2158,7 +2166,7 @@ void Aura::_DeleteRemovedApplications()
 
 void Aura::LoadScripts()
 {
-    sScriptMgr->CreateAuraScripts(m_spellInfo->Id, m_loadedScripts, this);
+    sScriptMgr->CreateAuraScripts(m_spellInfo, m_loadedScripts, this);
     for (AuraScript* script : m_loadedScripts)
     {
         TC_LOG_DEBUG("spells", "Aura::LoadScripts: Script `{}` for aura `{}` is loaded now", script->GetScriptName(), m_spellInfo->Id);

@@ -1436,7 +1436,7 @@ struct ActivePlayerData : public IsUpdateFieldStructureTag, public HasChangesMas
     UpdateField<int32, 102, 113> ScalingPlayerLevelDelta;
     UpdateField<int32, 102, 114> MaxCreatureScalingLevel;
     UpdateField<uint8, 102, 115> TransmogCostMinScalingLevel;
-    UpdateField<int32, 102, 116> PetSpellPower;
+    UpdateField<float, 102, 116> UiRangedHitModifier;          // Classic 1.60 client bit 120 (GetRangedHitModifier); retail's PetSpellPower, which Classic has not
     UpdateField<float, 102, 117> UiHitModifier;
     UpdateField<float, 102, 118> UiSpellHitModifier;
     UpdateField<int32, 102, 119> HomeRealmTimeOffset;

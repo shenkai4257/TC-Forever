@@ -46,7 +46,7 @@ PrivateKeyFile = "./<your key>.pem"
 ```
 If worldserver stops right after `Realm running as realm ID 1`, `RealmID` is not 70.
 
-`Network.EnterEncryptedModeRegionGroup` is not in `worldserver.conf.dist`; add it by hand. The two `LoginREST`
+`Network.EnterEncryptedModeRegionGroup` is 8 by default since 0.1.41 (older builds: add it by hand). The two `LoginREST`
 names are what the client is told to connect to, and bnetserver must be able to resolve them itself at startup, so
 the **server PC also needs the hosts entry** from step 3 (else bnetserver stops with "Could not resolve
 LoginREST.ExternalAddress"). On Linux, `contrib/linux/configure_server.sh` writes both configs from the `.dist` files.

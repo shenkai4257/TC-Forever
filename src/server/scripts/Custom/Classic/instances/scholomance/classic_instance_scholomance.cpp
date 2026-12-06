@@ -464,7 +464,8 @@ struct classic_go_brazier_herald : public GameObjectAI
             instance->SetData(TYPE_KIRTONOS, IN_PROGRESS);
             me->PlayDirectSound(SOUND_SCREECH);
 
-            player->SummonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, TEMPSUMMON_DEAD_DESPAWN, 900000ms);
+            // Summon spot on the balcony floor, facing the room (ntlf9t, ForeverCore fork, 10a45288).
+            player->SummonCreature(NPC_KIRTONOS, 324.983f, 93.5985f, 102.955f, 3.14967f, TEMPSUMMON_DEAD_DESPAWN, 900000ms);
         }
 
         return true;

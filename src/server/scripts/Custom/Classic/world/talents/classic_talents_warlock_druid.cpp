@@ -184,14 +184,16 @@ namespace ClassicTalentsWarlockDruid
     }
 
     // Applies an aura cast by the demon on itself (area auras reach the warlock) and forces its effect amounts
-    // (the helper spells carry the base rank values or per level points, the talent amounts come from the trait curves)
+    // (the helper spells carry the base rank values or per level points, the talent amounts come from the trait curves).
+    // Looks the aura up among the demon's OWNED auras: an area aura owner (1243120) is owned by the demon but applied only to
+    // the warlock, so GetAura (applied auras) never finds it and the amounts were never set (warlock kept the base 10).
     void SetDemonAura(Unit* caster, Unit* target, uint32 spellId, std::initializer_list<std::pair<SpellEffIndex, SpellEffectValue>> amounts)
     {
-        Aura* aura = target->GetAura(spellId, caster->GetGUID());
+        Aura* aura = target->GetOwnedAura(spellId, caster->GetGUID());
         if (!aura)
         {
             caster->CastSpell(target, spellId, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
-            aura = target->GetAura(spellId, caster->GetGUID());
+            aura = target->GetOwnedAura(spellId, caster->GetGUID());
             if (!aura)
                 return;
         }
@@ -226,7 +228,7 @@ namespace ClassicTalentsWarlockDruid
 
             if (amount == 0.0)
             {
-                pet->RemoveAurasDueToSpell(demonAura.SpellId, pet->GetGUID());
+                pet->RemoveOwnedAura(demonAura.SpellId, pet->GetGUID());
                 continue;
             }
 
@@ -244,8 +246,8 @@ namespace ClassicTalentsWarlockDruid
 
         if (bonus <= 0.0)
         {
-            pet->RemoveAurasDueToSpell(SPELL_CWD_DEMONIC_KNOWLEDGE_OWNER, pet->GetGUID());
-            pet->RemoveAurasDueToSpell(SPELL_CWD_DEMONIC_KNOWLEDGE_PET, pet->GetGUID());
+            pet->RemoveOwnedAura(SPELL_CWD_DEMONIC_KNOWLEDGE_OWNER, pet->GetGUID());
+            pet->RemoveOwnedAura(SPELL_CWD_DEMONIC_KNOWLEDGE_PET, pet->GetGUID());
             return;
         }
 
