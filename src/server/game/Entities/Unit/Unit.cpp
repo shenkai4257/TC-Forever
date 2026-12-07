@@ -3394,8 +3394,10 @@ void Unit::_UpdateAutoRepeatSpell()
             return;
         }
 
-    // Classic 1.60: moving pauses Auto Shot and restarts its half-second wind-up; no shot leaves while the hunter moves
-    if (classicAutoShot && isMoving())
+    // Classic 1.60 (vanilla): moving pauses Auto Shot and restarts its half-second wind-up; no shot
+    // leaves while the hunter moves. WoW Forever removed the cast time, so shots keep leaving on the
+    // ranged swing timer while the hunter moves (kiting).
+    if (ClassicAutoShot::WindupEnabled && classicAutoShot && isMoving())
     {
         m_classicAutoShotStillSince = GameTime::GetGameTimeMS();
         return;
@@ -3622,6 +3624,9 @@ void Unit::FinishSpell(CurrentSpellTypes spellType, SpellCastResult result /*= S
 bool Unit::IsClassicAutoShotWindupDone() const
 {
     if (GetTypeId() != TYPEID_PLAYER)
+        return true;
+
+    if (!ClassicAutoShot::WindupEnabled)
         return true;
 
     // Auto Shot not on yet: this is the shot that turns it on, the wind-up starts with it

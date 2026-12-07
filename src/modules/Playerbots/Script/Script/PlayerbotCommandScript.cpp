@@ -55,6 +55,7 @@ public:
             {"addclass", HandleAddClassConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"unbot", HandleUnbotConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"moveto", HandleMoveToConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
+            {"engage", HandleEngageConsoleCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"exec", HandleExecCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"jump", HandleJumpCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"inspect", HandleInspectCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
@@ -152,6 +153,10 @@ public:
 
         auto pickFrom = [](std::unordered_set<ObjectGuid> const& pool) -> ObjectGuid
         {
+            // Prefer the highest-level eligible character: the console command is used for rotation
+            // tests at the level cap, while the pool also holds level-1 placeholders.
+            ObjectGuid best;
+            uint32 bestLevel = 0;
             for (ObjectGuid const& guid : pool)
             {
                 if (ObjectAccessor::FindConnectedPlayer(guid))
@@ -159,9 +164,15 @@ public:
                 uint32 guildId = sCharacterCache->GetCharacterGuildIdByGuid(guid);
                 if (guildId && PlayerbotGuildMgr::instance().IsRealGuild(guildId))
                     continue;
-                return guid;
+
+                uint32 const level = sCharacterCache->GetCharacterLevelByGuid(guid);
+                if (best.IsEmpty() || level > bestLevel)
+                {
+                    best = guid;
+                    bestLevel = level;
+                }
             }
-            return ObjectGuid::Empty;
+            return best;
         };
 
         auto tryPool = [&](bool isAlliance) -> ObjectGuid
@@ -207,6 +218,52 @@ public:
 
         ConsoleBotHolder::instance().LogoutPlayerBot(bot->GetGUID());
         handler->SendSysMessage(Trinity::StringFormat("{}: logged out", target.GetName()));
+        return true;
+    }
+
+    // Console/SOAP test aid: start attacking the nearest attackable unit around the bot. Bypasses
+    // the master-relative chat order, so a console-owned bot (no master) can be pointed at a
+    // training dummy or any neutral/hostile creature for rotation tests.
+    static bool HandleEngageConsoleCommand(ChatHandler* handler, PlayerIdentifier target)
+    {
+        PlayerbotAI* botAI = GetOnlineBotAI(handler, target);
+        if (!botAI)
+            return false;
+
+        Player* bot = botAI->GetBot();
+        if (bot->IsInCombat())
+        {
+            handler->SendSysMessage(Trinity::StringFormat("{}: already in combat", target.GetName()));
+            return false;
+        }
+
+        Unit* victim = nullptr;
+        float bestDist = 40.0f;
+        for (ObjectGuid const& guid : botAI->GetAiObjectContext()->GetValue<GuidVector>("all targets")->Get())
+        {
+            Unit* unit = botAI->GetUnit(guid);
+            if (!unit || !unit->IsAlive() || !unit->IsInWorld() || bot->IsFriendlyTo(unit))
+                continue;
+            if (float const dist = bot->GetDistance(unit); dist < bestDist)
+            {
+                bestDist = dist;
+                victim = unit;
+            }
+        }
+
+        if (!victim)
+        {
+            handler->SendSysMessage(Trinity::StringFormat("{}: no attackable unit within 40 yd", target.GetName()));
+            return false;
+        }
+
+        botAI->GetAiObjectContext()->GetValue<Unit*>("current target")->Set(victim);
+        bot->SetSelection(victim->GetGUID());
+        botAI->ChangeEngine(BOT_STATE_COMBAT);
+        botAI->DoSpecificAction("attack");
+
+        handler->SendSysMessage(Trinity::StringFormat("{}: engaging {} ({:.1f} yd)", target.GetName(),
+                                                      victim->GetName(), bestDist));
         return true;
     }
 

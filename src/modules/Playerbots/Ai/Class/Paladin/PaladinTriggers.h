@@ -152,6 +152,16 @@ public:
     bool IsActive() override;
 };
 
+// Exorcism only pays off against the undead and demons (the official client rotation asks for it on
+// cooldown on those targets).
+class UndeadDemonTargetTrigger : public Trigger
+{
+public:
+    UndeadDemonTargetTrigger(PlayerbotAI* botAI) : Trigger(botAI, "undead or demon target") {}
+
+    bool IsActive() override;
+};
+
 class TurnUndeadTrigger : public HasCcTargetTrigger
 {
 public:

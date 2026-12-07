@@ -90,17 +90,18 @@ DpsPaladinStrategy::DpsPaladinStrategy(PlayerbotAI* botAI) : GenericPaladinStrat
 
 std::vector<NextAction> DpsPaladinStrategy::getDefaultActions()
 {
-    // Classic 1.60 order (V2 Apl_Classic_Paladin kRetRules): Seal of Command > Judgement > Holy
-    // Strike (the retribution nuke of this client) > Hammer of Wrath as the sub-20% finisher >
-    // Consecration. Exorcism only pays off against undead/demon targets, so the "art of war" /
-    // undead triggers keep it off the filler line. The client ret rotation puts Consecration
-    // directly under Holy Strike (Data_ClassCombat.lua, PALADIN ret).
-        return {
-        NextAction("seal of command", 0.90f),
+    // Classic 1.60 official rotation (Data_ClassCombat.lua PALADIN ret + the client class guide):
+    // the "seal dance" opens with Judgement of the Crusader on targets that live a while, then the
+    // paladin wears a damage seal (Righteousness by default; Command only on a slow weapon) and uses
+    // Judgement / Holy Strike on cooldown. Consecration is a pack-only button (its trigger node),
+    // Exorcism stays behind the art-of-war trigger, Hammer of Wrath is the sub-20% finisher.
+    return {
+        NextAction("judgement of the crusader", 0.92f),
+        NextAction("damage seal", 0.90f),
         NextAction("judgement", 0.85f),
+        NextAction("hammer of wrath", 0.82f),
         NextAction("holy strike", 0.80f),
-        NextAction("consecration", 0.78f),
-        NextAction("hammer of wrath", 0.70f),
+        NextAction("consecration", 0.75f),
         NextAction("melee", 0.10f),
     };
 }
@@ -117,21 +118,22 @@ void DpsPaladinStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
+    // Official rotation: Exorcism on cooldown against undead and demons.
     triggers.push_back(
         new TriggerNode(
-            "seal",
+            "undead or demon target",
             {
-                // Seal of Corruption is a WotLK seal with no spell in the 1.60 client; the ret
-                // seal there is Seal of Command.
-                NextAction("seal of command", ACTION_HIGH)
+                NextAction("exorcism", ACTION_DEFAULT + 0.15f)
             }
         )
     );
     triggers.push_back(
         new TriggerNode(
-            "low mana",
+            "seal",
             {
-                NextAction("seal of wisdom", ACTION_HIGH + 5)
+                // Official client rule: Righteousness is the retribution damage seal, Command only
+                // on a slow weapon. The action picks the seal; the trigger only asks for one.
+                NextAction("damage seal", ACTION_HIGH)
             }
         )
     );

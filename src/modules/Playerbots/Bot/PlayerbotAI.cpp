@@ -3623,8 +3623,12 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget)
         _lastStandFromCastMs = getMSTime();
     }
 
+    // Selection is presentation only (observers read UNIT_FIELD_TARGET). A self-cast (seals, buffs)
+    // must not turn the bot's target into itself - players keep their enemy selected while casting
+    // self-buffs. Only a cast on another unit temporarily moves the selection.
     ObjectGuid oldSel = bot->GetSelectedUnit() ? bot->GetSelectedUnit()->GetGUID() : ObjectGuid();
-    bot->SetSelection(target->GetGUID());
+    if (target != bot)
+        bot->SetSelection(target->GetGUID());
     WorldObject* faceTo = target;
     if (!bot->HasInArc(CAST_ANGLE_IN_FRONT, faceTo) && (spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT))
         ServerFacade::instance().SetFacingTo(bot, faceTo);
@@ -3829,7 +3833,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget)
 
     aiObjectContext->GetValue<PositionMap&>("position")->Get()["random"].Reset();
 
-    if (!oldSel.IsEmpty())
+    if (target != bot)
         bot->SetSelection(oldSel);
 
     if (HasStrategy("debug spell", BOT_STATE_NON_COMBAT))

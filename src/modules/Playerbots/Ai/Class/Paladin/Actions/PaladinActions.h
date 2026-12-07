@@ -19,6 +19,31 @@ BUFF_ACTION(CastSealOfCommandAction, "seal of command");
 
 // judgements
 SPELL_ACTION(CastJudgementAction, "judgement");
+
+// Classic 1.60 seal dance (official client class guide, 2026-12): judge with Seal of the Crusader to
+// put Judgement of the Crusader on a long-lived target (+holy damage taken), then wear a damage seal.
+// Only runs while the debuff is missing (auto-attacks refresh it once applied) and the judgement is
+// ready, so it never trades the damage seal away for a judgement that cannot follow.
+class CastJudgementOfTheCrusaderAction : public Action
+{
+public:
+    CastJudgementOfTheCrusaderAction(PlayerbotAI* botAI) : Action(botAI, "judgement of the crusader") {}
+
+    bool Execute(Event event) override;
+    bool isUseful() override;
+};
+
+// Official client rule: Seal of Righteousness is the retribution damage seal; Seal of Command only
+// replaces it on a slow weapon (Command procs scale with weapon top-end).
+class CastDamageSealAction : public Action
+{
+public:
+    CastDamageSealAction(PlayerbotAI* botAI) : Action(botAI, "damage seal") {}
+
+    bool Execute(Event event) override;
+    bool isUseful() override;
+};
+
 // Classic 1.60 retribution strike (678 line, V2 Apl_Classic_Paladin kRetRules): weapon damage
 // plus holy damage on its own cooldown; the rank-8 cast costs 215 mana, hence the mana gate in
 // CastHolyStrikeAction::isUseful.

@@ -139,6 +139,7 @@ public:
         creators["hammer of justice on snare target"] =
             &PaladinTriggerFactoryInternal::hammer_of_justice_on_snare_target;
         creators["not sensing undead"] = &PaladinTriggerFactoryInternal::not_sensing_undead;
+        creators["undead or demon target"] = &PaladinTriggerFactoryInternal::undead_or_demon_target;
         creators["divine favor"] = &PaladinTriggerFactoryInternal::divine_favor;
         creators["divine shield low health"] = &PaladinTriggerFactoryInternal::divine_shield_low_health;
         creators["turn undead"] = &PaladinTriggerFactoryInternal::turn_undead;
@@ -158,6 +159,7 @@ public:
 
 private:
     static Trigger* not_sensing_undead(PlayerbotAI* botAI) { return new NotSensingUndeadTrigger(botAI); }
+    static Trigger* undead_or_demon_target(PlayerbotAI* botAI) { return new UndeadDemonTargetTrigger(botAI); }
     static Trigger* turn_undead(PlayerbotAI* botAI) { return new TurnUndeadTrigger(botAI); }
     static Trigger* divine_favor(PlayerbotAI* botAI) { return new DivineFavorTrigger(botAI); }
     static Trigger* divine_shield_low_health(PlayerbotAI* botAI) { return new DivineShieldLowHealthTrigger(botAI); }
@@ -254,6 +256,8 @@ public:
         creators["seal of wisdom"] = &PaladinAiObjectContextInternal::seal_of_wisdom;
         creators["seal of justice"] = &PaladinAiObjectContextInternal::seal_of_justice;
         creators["seal of righteousness"] = &PaladinAiObjectContextInternal::seal_of_righteousness;
+        creators["damage seal"] = &PaladinAiObjectContextInternal::damage_seal;
+        creators["judgement of the crusader"] = &PaladinAiObjectContextInternal::judgement_of_the_crusader;
         creators["flash of light"] = &PaladinAiObjectContextInternal::flash_of_light;
         creators["exorcism"] = &PaladinAiObjectContextInternal::exorcism;
         creators["judgement"] = &PaladinAiObjectContextInternal::judgement;
@@ -336,6 +340,8 @@ private:
     static Action* flash_of_light(PlayerbotAI* botAI) { return new CastFlashOfLightAction(botAI); }
     static Action* exorcism(PlayerbotAI* botAI) { return new CastExorcismAction(botAI); }
     static Action* judgement(PlayerbotAI* botAI) { return new CastJudgementAction(botAI); }
+    static Action* damage_seal(PlayerbotAI* botAI) { return new CastDamageSealAction(botAI); }
+    static Action* judgement_of_the_crusader(PlayerbotAI* botAI) { return new CastJudgementOfTheCrusaderAction(botAI); }
     static Action* holy_strike(PlayerbotAI* botAI) { return new CastHolyStrikeAction(botAI); }
     static Action* judgement_of_light(PlayerbotAI* botAI) { return new CastJudgementOfLightAction(botAI); }
     static Action* judgement_of_wisdom(PlayerbotAI* botAI) { return new CastJudgementOfWisdomAction(botAI); }

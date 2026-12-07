@@ -33,6 +33,13 @@
 namespace ClassicAutoShot
 {
     constexpr uint32_t SpellId = 75;
+
+    // WoW Forever removed the half-second cast time of Auto Shot (official class guide, verified
+    // 2026-12): a hunter shoots while moving, which is what makes the class a strong kiter. The
+    // vanilla wind-up emulation below stays behind this switch for reference.
+    // true  -> vanilla: stand still 0.5 s before the first/next shot; moving pauses Auto Shot.
+    // false -> official current behaviour: no wind-up, movement does not hold the shot back.
+    constexpr bool WindupEnabled = false;
     constexpr uint32_t WindupMs = 500;
 
     // stillSinceMs: game time the hunter last moved, or turned Auto Shot on (whichever is later).

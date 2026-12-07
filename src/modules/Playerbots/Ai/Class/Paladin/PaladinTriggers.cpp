@@ -69,6 +69,16 @@ bool NotSensingUndeadTrigger::IsActive()
     return !botAI->HasAura("sense undead", bot);
 }
 
+bool UndeadDemonTargetTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    if (!target || !target->IsAlive() || !target->IsInWorld())
+        return false;
+
+    uint32 const type = target->GetCreatureType();
+    return type == CREATURE_TYPE_UNDEAD || type == CREATURE_TYPE_DEMON;
+}
+
 Value<Unit*>* BlessingOnPartyTrigger::GetTargetValue()
 {
     // "already blessed" covers both the normal and the greater variant: a character holds only one
