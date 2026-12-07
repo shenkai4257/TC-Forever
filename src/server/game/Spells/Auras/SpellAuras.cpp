@@ -253,8 +253,25 @@ void AuraApplication::BuildUpdatePacket(WorldPackets::Spells::AuraInfo& auraInfo
     auraData.SpellID = aura->GetId();
     auraData.Visual = aura->GetSpellVisual();
     auraData.Flags = GetFlags();
+    // The 1.60 client lights a paladin aura button from this flag, so it has to describe the
+    // aura's real source. Application flags are cached when the aura is created and can miss
+    // the self comparison for area aura applications (party/raid auras): another paladin's
+    // aura then looks self-cast and lights our own aura bar. Recompute it from the caster GUID
+    // that is sent with this update instead of trusting the cached bit.
+    if (aura->GetCasterGUID().IsUnit() && aura->GetCasterGUID() == GetTarget()->GetGUID())
+        auraData.Flags |= AFLAG_SELF_CAST;
+    else
+        auraData.Flags &= ~AFLAG_SELF_CAST;
     if (aura->GetType() != DYNOBJ_AURA_TYPE && aura->GetMaxDuration() > 0 && !aura->GetSpellInfo()->HasAttribute(SPELL_ATTR5_DO_NOT_DISPLAY_DURATION))
         auraData.Flags |= AFLAG_DURATION;
+
+    // 1.60 client quirk: the paladin aura bar treats bit 0x2 as "cast by this player". A self
+    // cast aura and an area aura applied by another paladin only share that bit, so a party
+    // member's aura used to light the matching button on our own bar. This codebase calls the
+    // bit AFLAG_POSITIVE and sets it for every helpful aura, hence the explicit clear here.
+    // The client buff frame does not use this bit, so the buff icon and its rank stay intact.
+    if (!(auraData.Flags & AFLAG_SELF_CAST))
+        auraData.Flags &= ~uint16(AFLAG_POSITIVE);
 
     auraData.ActiveFlags = GetEffectMask();
     if (!aura->GetSpellInfo()->HasAttribute(SPELL_ATTR11_SCALES_WITH_ITEM_LEVEL))
