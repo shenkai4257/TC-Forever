@@ -111,31 +111,6 @@ namespace Road::AdtTexture
             return found;
         }
 
-        // Find a sub-chunk inside an MCNK at the given offset relative to
-        // the MCNK chunk start (FourCC byte 0). Returns the body pointer
-        // and size, NOT the chunk header.
-        bool FindMcnkSubChunk(uint8 const* mcnkStart, std::size_t mcnkBodySize,
-                              std::size_t offsetFromMcnkStart, uint32 expectFcc,
-                              uint8 const*& outBody, std::size_t& outBodySize)
-        {
-            // offsetFromMcnkStart is relative to MCNK FourCC byte.
-            if (offsetFromMcnkStart == 0)
-                return false;
-            std::size_t totalAvail = mcnkBodySize + sizeof(ChunkHeader);
-            if (offsetFromMcnkStart + sizeof(ChunkHeader) > totalAvail)
-                return false;
-            ChunkHeader const* hdr =
-                reinterpret_cast<ChunkHeader const*>(mcnkStart + offsetFromMcnkStart);
-            if (hdr->magic != expectFcc)
-                return false;
-            std::size_t bodyOffset = offsetFromMcnkStart + sizeof(ChunkHeader);
-            if (bodyOffset + hdr->size > totalAvail)
-                return false;
-            outBody = mcnkStart + bodyOffset;
-            outBodySize = hdr->size;
-            return true;
-        }
-
         // Linear search for an MCNK sub-chunk by FourCC, walking the MCNK
         // body as a stream of sub-chunks.
         //
@@ -695,7 +670,7 @@ namespace Road::AdtTexture
         std::size_t mcnkSeqIdx = 0;
         ForEachTopLevelChunk(texSource, texSourceSize,
             [&](uint32 magic, uint8 const* body, std::size_t size,
-                uint8 const* chunkStart) {
+                uint8 const* /*chunkStart*/) {
                 if (magic != kFccMCNK) return true;
                 if (mcnkSeqIdx >= kMcnksPerAdt) return false;
 

@@ -187,20 +187,6 @@ namespace
         }
         return d;
     }
-
-    char const* VerdictReason(McnkDiag const& d, uint8 maskByteAfterFilter)
-    {
-        bool preFilter = d.ruleA_dominantIsRoad || d.ruleB_anyLayerIsRoadWithCoverage;
-        if (d.effectVetoed)                return "effect_veto";
-        if (preFilter && maskByteAfterFilter != 0)
-        {
-            if (d.ruleA_dominantIsRoad)              return "rule_a_dominant";
-            else                                      return "rule_b_overlay";
-        }
-        if (preFilter && maskByteAfterFilter == 0)
-            return "contiguous_filter_stripped";
-        return "no_road_texture";
-    }
 }
 
 int main(int argc, char** argv)

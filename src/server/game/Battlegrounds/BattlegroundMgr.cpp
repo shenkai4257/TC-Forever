@@ -55,7 +55,8 @@ uint16 BattlegroundTemplate::GetMinPlayersPerTeam() const
     {
         // Read once: this runs on every queue check. Changing it needs a restart.
         static uint32 const configured = uint32(std::max(0, sConfigMgr->GetIntDefault("Playerbot.Bg.Av.MinPlayersPerTeam", 0)));
-        if (configured > 0 && configured < BattlemasterEntry->MinPlayers)
+        int32 const tableMin = BattlemasterEntry->MinPlayers;
+        if (configured > 0 && tableMin > 0 && configured < uint32(tableMin))
             return uint16(configured);
     }
     return BattlemasterEntry->MinPlayers;

@@ -203,8 +203,6 @@ namespace Movement
             if (!falling)
             {
                 float const z = info.pos.GetPositionZ();
-                uint32 const liquid = unit->GetLiquidStatus();
-                bool const inLiquid = (liquid & (LIQUID_MAP_WATER_WALK | LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0;
                 bool const waterWalking = unit->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
 
                 float newZ = z;
