@@ -35,8 +35,10 @@ EndScriptData */
 #include "DatabaseEnv.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PhasingHandler.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "RBAC.h"
@@ -393,6 +395,121 @@ namespace
         return HandleEditQuestRelation(handler, false, questId, creatureEntry, relation);
     }
 
+    // .t aura <player> <spellId> add|remove
+    bool HandleEditAuraAddCommand(ChatHandler* handler, PlayerIdentifier who, uint32 spellId)
+    {
+        Player* player = who.GetConnectedPlayer();
+        if (!player)
+        {
+            SendError(handler, "player not online");
+            return true;
+        }
+
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!spell)
+        {
+            SendError(handler, "spell not found");
+            return true;
+        }
+
+        if (!player->AddAura(spellId, player))
+        {
+            SendError(handler, "aura could not be applied");
+            return true;
+        }
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"action\":\"add\",\"player\":" + JsonEscape(player->GetName())
+            + ",\"spellId\":" + std::to_string(spellId)
+            + ",\"name\":" + JsonEscape(SpellDisplayName(spell))
+            + "}}";
+        SendJson(handler, json);
+        return true;
+    }
+
+    bool HandleEditAuraRemoveCommand(ChatHandler* handler, PlayerIdentifier who, uint32 spellId)
+    {
+        Player* player = who.GetConnectedPlayer();
+        if (!player)
+        {
+            SendError(handler, "player not online");
+            return true;
+        }
+
+        player->RemoveAurasDueToSpell(spellId);
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"action\":\"remove\",\"player\":" + JsonEscape(player->GetName())
+            + ",\"spellId\":" + std::to_string(spellId)
+            + "}}";
+        SendJson(handler, json);
+        return true;
+    }
+
+    // .t teleport <player> <map> <x> <y> <z>
+    bool HandleEditTeleportCommand(ChatHandler* handler, PlayerIdentifier who, uint32 mapId, float x, float y, float z)
+    {
+        Player* player = who.GetConnectedPlayer();
+        if (!player)
+        {
+            SendError(handler, "player not online");
+            return true;
+        }
+
+        player->TeleportTo(mapId, x, y, z, player->GetOrientation());
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"player\":" + JsonEscape(player->GetName())
+            + ",\"map\":" + std::to_string(mapId)
+            + ",\"x\":" + Trinity::StringFormat("{:.2f}", x)
+            + ",\"y\":" + Trinity::StringFormat("{:.2f}", y)
+            + ",\"z\":" + Trinity::StringFormat("{:.2f}", z)
+            + "}}";
+        SendJson(handler, json);
+        return true;
+    }
+
+    // .t spawn <entry> <map> <x> <y>
+    bool HandleEditSpawnCommand(ChatHandler* handler, uint32 entry, uint32 mapId, float x, float y)
+    {
+        if (!sObjectMgr->GetCreatureTemplate(entry))
+        {
+            SendError(handler, "creature template not found");
+            return true;
+        }
+
+        Map* map = sMapMgr->PrewarmContinentMap(mapId);
+        if (!map)
+        {
+            SendError(handler, "map not available");
+            return true;
+        }
+
+        float const z = map->GetHeight(PhasingHandler::GetEmptyPhaseShift(), x, y, MAX_HEIGHT, true);
+        if (z <= INVALID_HEIGHT + 1.0f)
+        {
+            SendError(handler, "no ground at that position");
+            return true;
+        }
+
+        uint32 guid = 0;
+        if (QueryResult result = WorldDatabase.Query("SELECT MAX(guid) FROM creature WHERE guid >= 930000000"))
+            guid = result->Fetch()[0].GetUInt32();
+        guid = std::max<uint32>(guid + 1, 930000000);
+
+        WorldDatabase.Execute(Trinity::StringFormat(
+            "INSERT INTO creature (guid, id, map, zoneId, areaId, position_x, position_y, position_z, orientation, spawntimesecs)"
+            " VALUES ({}, {}, {}, 0, 0, {}, {}, {}, {}, 300)",
+            guid, entry, mapId, x, y, z, float(urand(0, 628)) / 100.0f).c_str());
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"guid\":" + std::to_string(guid)
+            + ",\"entry\":" + std::to_string(entry)
+            + ",\"map\":" + std::to_string(mapId)
+            + ",\"x\":" + Trinity::StringFormat("{:.2f}", x)
+            + ",\"y\":" + Trinity::StringFormat("{:.2f}", y)
+            + ",\"z\":" + Trinity::StringFormat("{:.2f}", z)
+            + ",\"note\":\"spawn applies after respawn/restart\"}}";
+        SendJson(handler, json);
+        return true;
+    }
+
     class query_commandscript : public CommandScript
     {
     public:
@@ -405,9 +522,17 @@ namespace
                 { "link",   HandleEditQuestLinkCommand,   rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
                 { "unlink", HandleEditQuestUnlinkCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
             };
+            static ChatCommandTable editAuraCommandTable =
+            {
+                { "add",    HandleEditAuraAddCommand,    rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "remove", HandleEditAuraRemoveCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+            };
             static ChatCommandTable editCommandTable =
             {
-                { "quest", editQuestCommandTable },
+                { "quest",    editQuestCommandTable },
+                { "aura",     editAuraCommandTable },
+                { "teleport", HandleEditTeleportCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "spawn",    HandleEditSpawnCommand,    rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
             };
             static ChatCommandTable queryCommandTable =
             {
