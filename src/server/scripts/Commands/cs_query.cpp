@@ -341,6 +341,58 @@ namespace
         return true;
     }
 
+    // .t quest link|unlink <quest> <creature> start|end
+    bool HandleEditQuestRelation(ChatHandler* handler, bool link, uint32 questId, uint32 creatureEntry, std::string_view relation)
+    {
+        if (!sObjectMgr->GetQuestTemplate(questId))
+        {
+            SendError(handler, "quest not found");
+            return true;
+        }
+
+        bool isStart;
+        if (relation == "start")
+            isStart = true;
+        else if (relation == "end")
+            isStart = false;
+        else
+        {
+            SendError(handler, "relation must be start or end");
+            return true;
+        }
+
+        char const* table = isStart ? "creature_queststarter" : "creature_questender";
+        if (link)
+            WorldDatabase.Execute(Trinity::StringFormat("INSERT IGNORE INTO {} (id, quest) VALUES ({}, {})", table, creatureEntry, questId).c_str());
+        else
+            WorldDatabase.Execute(Trinity::StringFormat("DELETE FROM {} WHERE id = {} AND quest = {}", table, creatureEntry, questId).c_str());
+
+        if (isStart)
+            sObjectMgr->LoadCreatureQuestStarters();
+        else
+            sObjectMgr->LoadCreatureQuestEnders();
+
+        TC_LOG_INFO("misc", "SOAP edit: {} quest {} with creature {} ({})", link ? "link" : "unlink", questId, creatureEntry, relation);
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"action\":" + JsonEscape(link ? "link" : "unlink")
+            + ",\"quest\":" + std::to_string(questId)
+            + ",\"creature\":" + std::to_string(creatureEntry)
+            + ",\"relation\":" + JsonEscape(relation)
+            + "}}";
+        SendJson(handler, json);
+        return true;
+    }
+
+    bool HandleEditQuestLinkCommand(ChatHandler* handler, uint32 questId, uint32 creatureEntry, std::string_view relation)
+    {
+        return HandleEditQuestRelation(handler, true, questId, creatureEntry, relation);
+    }
+
+    bool HandleEditQuestUnlinkCommand(ChatHandler* handler, uint32 questId, uint32 creatureEntry, std::string_view relation)
+    {
+        return HandleEditQuestRelation(handler, false, questId, creatureEntry, relation);
+    }
+
     class query_commandscript : public CommandScript
     {
     public:
@@ -348,6 +400,15 @@ namespace
 
         std::span<ChatCommandBuilder const> GetCommands() const override
         {
+            static ChatCommandTable editQuestCommandTable =
+            {
+                { "link",   HandleEditQuestLinkCommand,   rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "unlink", HandleEditQuestUnlinkCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+            };
+            static ChatCommandTable editCommandTable =
+            {
+                { "quest", editQuestCommandTable },
+            };
             static ChatCommandTable queryCommandTable =
             {
                 { "spell",  HandleQuerySpellCommand,  rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
@@ -360,6 +421,7 @@ namespace
             static ChatCommandTable commandTable =
             {
                 { "q", queryCommandTable },
+                { "t", editCommandTable },
             };
             return commandTable;
         }
