@@ -18,6 +18,7 @@
 #include "MoveSplineInit.h"
 #include "Log.h"
 #include "Creature.h"
+#include "Map.h"
 #include "MoveSpline.h"
 #include "MovementInfo.h"
 #include "MovementPackets.h"
