@@ -32,13 +32,18 @@ EndScriptData */
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "ChatCommandTags.h"
+#include "InstanceScript.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "RBAC.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "WorldSession.h"
 #include <string>
 #include <string_view>
 
@@ -152,12 +157,21 @@ namespace
             first = false;
 
             bool selfCast = aura->GetCasterGUID() == player->GetGUID();
+            // Report the flags actually sent to the client (same recomputation as
+            // AuraApplication::BuildUpdatePacket): the 1.60 client reads 0x2 as "self cast",
+            // so a non self aura must not carry it.
+            uint16 sentFlags = app->GetFlags();
+            if (selfCast)
+                sentFlags |= AFLAG_SELF_CAST;
+            else
+                sentFlags &= ~uint16(AFLAG_SELF_CAST | AFLAG_POSITIVE);
+
             json += "{\"slot\":" + std::to_string(app->GetSlot())
                 + ",\"spellId\":" + std::to_string(aura->GetId())
                 + ",\"name\":" + JsonEscape(SpellDisplayName(aura->GetSpellInfo()))
                 + ",\"caster\":" + JsonEscape(aura->GetCasterGUID().ToString())
                 + ",\"self\":" + (selfCast ? "true" : "false")
-                + ",\"flags\":" + std::to_string(app->GetFlags())
+                + ",\"flags\":" + std::to_string(sentFlags)
                 + ",\"effectMask\":" + std::to_string(app->GetEffectMask())
                 + ",\"stacks\":" + std::to_string(aura->GetStackAmount())
                 + ",\"duration\":" + std::to_string(aura->GetDuration())
@@ -199,6 +213,97 @@ namespace
         return true;
     }
 
+    // .q players
+    bool HandleQueryPlayersCommand(ChatHandler* handler)
+    {
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"players\":[";
+        bool first = true;
+        for (auto const& entry : sWorld->GetAllSessions())
+        {
+            WorldSession* session = entry.second;
+            Player* player = session ? session->GetPlayer() : nullptr;
+            if (!player)
+                continue;
+
+            if (!first)
+                json += ',';
+            first = false;
+
+            json += "{\"name\":" + JsonEscape(player->GetName())
+                + ",\"guid\":" + JsonEscape(player->GetGUID().ToString())
+                + ",\"level\":" + std::to_string(player->GetLevel())
+                + ",\"class\":" + std::to_string(player->GetClass())
+                + ",\"map\":" + std::to_string(player->GetMapId())
+                + ",\"x\":" + Trinity::StringFormat("{:.1f}", player->GetPositionX())
+                + ",\"y\":" + Trinity::StringFormat("{:.1f}", player->GetPositionY())
+                + ",\"health\":" + std::to_string(player->GetHealth())
+                + "}";
+        }
+        json += "]}}";
+        SendJson(handler, json);
+        return true;
+    }
+
+    // .q quest <id>
+    bool HandleQueryQuestCommand(ChatHandler* handler, uint32 questId)
+    {
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        if (!quest)
+        {
+            SendError(handler, "quest not found");
+            return true;
+        }
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"id\":" + std::to_string(questId)
+            + ",\"title\":" + JsonEscape(quest->GetLogTitle())
+            + ",\"level\":" + std::to_string(quest->GetClassicQuestLevel())
+            + ",\"type\":" + std::to_string(quest->GetQuestType())
+            + ",\"zone\":" + std::to_string(quest->GetZoneOrSort())
+            + ",\"prev\":" + std::to_string(quest->GetPrevQuestId())
+            + ",\"next\":" + std::to_string(quest->GetNextQuestId())
+            + ",\"suggestedPlayers\":" + std::to_string(quest->GetSuggestedPlayers())
+            + "}}";
+        SendJson(handler, json);
+        return true;
+    }
+
+    // .q instance <player>
+    bool HandleQueryInstanceCommand(ChatHandler* handler, PlayerIdentifier who)
+    {
+        Player* player = who.GetConnectedPlayer();
+        if (!player)
+        {
+            SendError(handler, "player not online");
+            return true;
+        }
+
+        Map* map = player->GetMap();
+        InstanceMap* instanceMap = map ? map->ToInstanceMap() : nullptr;
+        InstanceScript* instance = instanceMap ? instanceMap->GetInstanceScript() : nullptr;
+        if (!instance)
+        {
+            SendError(handler, "player is not in an instance");
+            return true;
+        }
+
+        std::string json = "{\"v\":1,\"ok\":true,\"data\":{\"map\":" + std::to_string(map->GetId())
+            + ",\"instance\":" + std::to_string(map->GetInstanceId())
+            + ",\"encounters\":[";
+        for (uint32 id = 0; id < instance->GetEncounterCount(); ++id)
+        {
+            if (id)
+                json += ',';
+            EncounterState state = instance->GetBossState(id);
+            json += "{\"id\":" + std::to_string(id)
+                + ",\"state\":" + std::to_string(uint32(state))
+                + ",\"name\":" + JsonEscape(InstanceScript::GetBossStateName(uint8(state)))
+                + "}";
+        }
+        json += "]}}";
+        SendJson(handler, json);
+        return true;
+    }
+
     class query_commandscript : public CommandScript
     {
     public:
@@ -211,6 +316,9 @@ namespace
                 { "spell",  HandleQuerySpellCommand,  rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
                 { "aura",   HandleQueryAuraCommand,   rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
                 { "player", HandleQueryPlayerCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "players", HandleQueryPlayersCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "quest",  HandleQueryQuestCommand,  rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "instance", HandleQueryInstanceCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
             };
             static ChatCommandTable commandTable =
             {
