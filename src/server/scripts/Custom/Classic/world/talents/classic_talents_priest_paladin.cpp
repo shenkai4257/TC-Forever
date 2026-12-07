@@ -1322,7 +1322,12 @@ class classic_spell_pal_sanctified_judgement : public SpellScript
             if (!GetClassicSealJudgement(auraId) || aurApp->GetBase()->GetCasterGUID() != caster->GetGUID())
                 continue;
 
-            int32 mana = CalculatePct(GetClassicBaseManaCost(aurApp->GetBase()->GetSpellInfo(), caster), pct->GetAmount());
+            // 12/3 hotfix: return 60% of the mana the seal actually cost, cost modifiers included.
+            // The old base-mana helper ignored talents such as Benediction, so the refund was too high.
+            SpellInfo const* sealInfo = aurApp->GetBase()->GetSpellInfo();
+            int32 mana = 0;
+            if (Optional<SpellPowerCost> cost = sealInfo->CalcPowerCost(POWER_MANA, false, caster, SpellSchoolMask(sealInfo->SchoolMask)))
+                mana = CalculatePct(cost->Amount, pct->GetAmount());
             if (mana > 0)
                 caster->CastSpell(caster, SPELL_PAL_SANCTIFIED_JUDGEMENT_ENERGIZE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
                     .SetTriggeringSpell(GetSpell()).AddSpellBP0(mana));

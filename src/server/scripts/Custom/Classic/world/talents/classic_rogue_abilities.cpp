@@ -105,7 +105,8 @@ class classic_spell_rog_preparation : public SpellScript
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
         Unit* rogue = GetCaster();
-        for (uint32 spellId : { 5277u, 2983u, 8696u, 11305u, 1856u, 1857u, 14177u, 14183u })
+        // 12/3 hotfix: Preparation also resets Shank (both ranks). Keep the original vanilla list as is.
+        for (uint32 spellId : { 5277u, 2983u, 8696u, 11305u, 1856u, 1857u, 14177u, 14183u, 1329283u, 1329549u })
             if (rogue->GetSpellHistory()->HasCooldown(spellId))
                 rogue->GetSpellHistory()->ResetCooldown(spellId, true);
     }

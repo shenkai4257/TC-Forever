@@ -459,6 +459,10 @@ public:
                     break;
                 case GO_PORT_ELDERS:
                     m_uiPortElderGUID = pGo->GetGUID();
+                    // 12/3 hotfix: the outer gate stays open after Baron Rivendare dies, including
+                    // instances loaded with him already dead.
+                    if (GetData(TYPE_BARON) == DONE)
+                        pGo->UseDoorOrButton();
                     break;
                 case GO_PORT_TRAP_GATE_1:
                     m_ratTrapGateGUID[0] = pGo->GetGUID();
@@ -712,6 +716,7 @@ public:
                                 UpdateGoState(m_uiZiggurat4GUID, GO_STATE_ACTIVE, false);
                         UpdateGoState(m_uiZiggurat5GUID, GO_STATE_ACTIVE, false);
                         UpdateGoState(m_uiPortGauntletGUID, GO_STATE_ACTIVE, false);
+                        UpdateGoState(m_uiPortElderGUID, GO_STATE_ACTIVE, false);
                     }
                     if (uiData == FAIL)
                     {
@@ -722,6 +727,7 @@ public:
                         if (GameObject* pGob = instance->GetGameObject(m_uiPortGauntletGUID))
                             if (pGob->GetGoState() != GO_STATE_ACTIVE)
                                 UpdateGoState(m_uiPortGauntletGUID, GO_STATE_ACTIVE, false);
+                        UpdateGoState(m_uiPortElderGUID, GO_STATE_ACTIVE, false);
                     }
 
                     m_auiEncounter[TYPE_BARON] = uiData;
@@ -799,6 +805,10 @@ public:
             // VMaNGOS summoned Ramstein directly in Load(); deferred to the first Update() so the map is ready.
             if (GetData(TYPE_RAMSTEIN_EVENT) == DONE && GetData(TYPE_RAMSTEIN) != DONE)
                 _summonRamsteinAfterLoad = true;
+
+            // 12/3 hotfix: instances loaded with Baron Rivendare already dead keep the outer gate open.
+            if (GetData(TYPE_BARON) == DONE)
+                UpdateGoState(m_uiPortElderGUID, GO_STATE_ACTIVE, false);
         }
 
         /** Custom functions */
