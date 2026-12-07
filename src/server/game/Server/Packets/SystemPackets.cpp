@@ -268,7 +268,7 @@ WorldPacket const* FeatureSystemStatusGlueScreen::Write()
     _worldPacket << int32(MaximumExpansionLevel);
     _worldPacket << int32(ContentSetID);
     _worldPacket << uint32(0);                              // DisabledGameModes
-    _worldPacket << uint32(0);                              // GameRules
+    _worldPacket << Size<uint32>(GameRules);                // GameRules, elements at the end of the packet
     _worldPacket << uint32(0);                              // AvailableGameModeIDs
     _worldPacket << int32(0);                               // ActiveTimerunningSeasonID
     _worldPacket << int32(0);                               // RemainingTimerunningSeasonSeconds
@@ -280,6 +280,14 @@ WorldPacket const* FeatureSystemStatusGlueScreen::Write()
     _worldPacket << uint32(0);                              // DebugTimeEvents
     _worldPacket << int32(MostRecentTimeEventID);
     _worldPacket << uint32(EventRealmQueues);
+
+    // Deliver the game rules before the in-world UI is built: the micro menu evaluates
+    // GameRulesUtil.EJIsDisabled() once when it is created and never refreshes, so rules that
+    // only arrive with the in-world feature status still leave the Adventure Guide button
+    // visible for that session. Both arrays (DisabledGameModes / AvailableGameModeIDs) are
+    // empty, so appending the rules last keeps every fixed field at its original offset.
+    for (GameRuleValuePair const& gameRuleValue : GameRules)
+        _worldPacket << gameRuleValue;
 
     return &_worldPacket;
 }
