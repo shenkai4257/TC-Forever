@@ -48,8 +48,6 @@ namespace Road::AdtTexture
         }
 
         // Chunks-as-written ("KNCM" for "MCNK").
-        constexpr uint32 kFccMVER = MakeFourCC('R', 'E', 'V', 'M');
-        constexpr uint32 kFccMHDR = MakeFourCC('R', 'D', 'H', 'M');
         constexpr uint32 kFccMCNK = MakeFourCC('K', 'N', 'C', 'M');
         constexpr uint32 kFccMCLY = MakeFourCC('Y', 'L', 'C', 'M');
         constexpr uint32 kFccMCAL = MakeFourCC('L', 'A', 'C', 'M');

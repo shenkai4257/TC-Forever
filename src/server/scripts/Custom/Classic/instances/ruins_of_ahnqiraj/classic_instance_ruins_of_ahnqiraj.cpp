@@ -1366,10 +1366,10 @@ public:
                 helpersAlive++;
 
             // Rep gain was buffed in patch 1.10.
-            int32 const repForKill = 50;
-            int32 const repPerHelper = 45;
+            constexpr int32 repForKill = 50;
+            constexpr int32 repPerHelper = 45;
 
-            auto GiveRep = [factionEntry, helpersAlive, repForKill, repPerHelper](Player* pPlayer)
+            auto GiveRep = [factionEntry, helpersAlive](Player* pPlayer)
             {
                 if (pPlayer->GetReputationMgr().GetRank(factionEntry) <= REP_EXALTED)
                 {
