@@ -9,7 +9,6 @@ jobs:
     runs-on: windows-latest
     env:
       CMAKE_BUILD_TYPE: RelWithDebInfo
-      MYSQL_ROOT_DIR: C:/Program Files/MySQL/MySQL Server 8.0
       OPENSSL_ROOT_DIR: C:/libs/openssl
     steps:
     - uses: actions/checkout@v7
@@ -79,6 +78,15 @@ jobs:
     - name: Build
       run: |
         cmake --build ${{ steps.strings.outputs.build-output-dir }}
+
+    - name: Locate MySQL
+      run: |
+        $mysql = Get-ChildItem "C:\Program Files\MySQL" -Directory -ErrorAction SilentlyContinue |
+          Where-Object { $_.Name -like 'MySQL Server *' } |
+          Sort-Object { [version]($_.Name -replace 'MySQL Server ','') } -Descending |
+          Select-Object -First 1
+        if (-not $mysql) { throw "MySQL server directory not found under C:\Program Files\MySQL" }
+        "MYSQL_ROOT_DIR=$($mysql.FullName)" >> $env:GITHUB_ENV
 
     - name: Copy Dependencies
       run: |
