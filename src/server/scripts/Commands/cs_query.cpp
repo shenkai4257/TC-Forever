@@ -32,6 +32,7 @@ EndScriptData */
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "ChatCommandTags.h"
+#include "DatabaseEnv.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -245,6 +246,25 @@ namespace
     }
 
     // .q quest <id>
+    std::string CollectQuestNpcs(char const* table, uint32 questId)
+    {
+        std::string out = "[";
+        std::string sql = Trinity::StringFormat("SELECT id FROM {} WHERE quest = {}", table, questId);
+        if (QueryResult result = WorldDatabase.Query(sql.c_str()))
+        {
+            bool first = true;
+            do
+            {
+                if (!first)
+                    out += ',';
+                first = false;
+                out += std::to_string(result->Fetch()[0].GetUInt32());
+            } while (result->NextRow());
+        }
+        out += ']';
+        return out;
+    }
+
     bool HandleQueryQuestCommand(ChatHandler* handler, uint32 questId)
     {
         Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
@@ -262,7 +282,24 @@ namespace
             + ",\"prev\":" + std::to_string(quest->GetPrevQuestId())
             + ",\"next\":" + std::to_string(quest->GetNextQuestId())
             + ",\"suggestedPlayers\":" + std::to_string(quest->GetSuggestedPlayers())
-            + "}}";
+            + ",\"starters\":" + CollectQuestNpcs("creature_queststarter", questId)
+            + ",\"enders\":" + CollectQuestNpcs("creature_questender", questId)
+            + ",\"objectives\":[";
+
+        bool firstObjective = true;
+        for (QuestObjective const& objective : quest->GetObjectives())
+        {
+            if (!firstObjective)
+                json += ',';
+            firstObjective = false;
+            json += "{\"id\":" + std::to_string(objective.ID)
+                + ",\"type\":" + std::to_string(uint32(objective.Type))
+                + ",\"objectId\":" + std::to_string(objective.ObjectID)
+                + ",\"amount\":" + std::to_string(objective.Amount)
+                + ",\"desc\":" + JsonEscape(objective.Description)
+                + "}";
+        }
+        json += "]}}";
         SendJson(handler, json);
         return true;
     }
