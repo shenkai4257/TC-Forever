@@ -18,6 +18,7 @@
 #ifndef TRINITY_BATTLEGROUND_SCRIPT_H
 #define TRINITY_BATTLEGROUND_SCRIPT_H
 
+#include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "ZoneScript.h"
 
@@ -47,6 +48,11 @@ public:
     virtual void OnPlayerKilled([[maybe_unused]] Player* victim, [[maybe_unused]] Player* killer) { }
     virtual void OnUnitKilled([[maybe_unused]] Creature* victim, [[maybe_unused]] Unit* killer) { }
     virtual Team GetPrematureWinner();
+
+    // Optional battleground objective state for AI modules. Only scripts that implement a
+    // flag game (currently classic Warsong Gulch) override these; 0/Empty means "not exposed".
+    virtual uint8 GetFlagStateForAI([[maybe_unused]] TeamId flagTeam) const { return 0; }
+    virtual ObjectGuid GetFlagPickerGUIDForAI([[maybe_unused]] TeamId flagTeam) const { return ObjectGuid::Empty; }
 
     void TriggerGameEvent(uint32 gameEventId, WorldObject* source = nullptr, WorldObject* target = nullptr) override;
 

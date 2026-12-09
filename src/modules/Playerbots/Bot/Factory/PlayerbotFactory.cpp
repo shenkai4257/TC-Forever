@@ -15,6 +15,8 @@
 #include "AccountMgr.h"
 #include "AiFactory.h"
 #include "AiObjectContext.h"
+#include "ArenaTeam.h"
+#include "ArenaTeamMgr.h"
 #include "DB2Stores.h"
 #include "DB2Structure.h"
 #include "GuildMgr.h"

@@ -10,10 +10,14 @@
 #include "DatabaseEnv.h"
 #include "StringFormat.h"
 #include "AiFactory.h"
+#include "BattlegroundMgr.h"
+#include "BattleGroundJoinAction.h"
+#include "BattleGroundTactics.h"
 #include "Cell.h"
 #include "CellImpl.h"
 #include "ChannelMgr.h"
 #include "Common.h"
+#include "Config.h"
 #include "Containers.h"
 #include "DB2Stores.h"
 #include "DB2Structure.h"
@@ -274,6 +278,16 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
 
     totalPmo = sPerfMonitor.start(PERF_MON_TOTAL, "RandomPlayerbotMgr::FullTick");
 
+    // Runs before the autologin gate: filling a real player's battleground queue has to work even when the
+    // random bot population is not maintained automatically.
+    UpdateBgFill();
+    // Snapshot queues/instances for both the manager and the bots' own "bg join" decision.
+    UpdateBgState();
+    // RandomBotAutoJoinBG: bots play Warsong Gulch among themselves, without any real player.
+    UpdateBgAutoQueue();
+    // A finished match has to be left for the instance to be recycled; bots do not click "leave".
+    UpdateBgLeavers();
+
     if (!sPlayerbotAIConfig.RandomBotAutologin || !sPlayerbotAIConfig.Enabled)
         return;
 
@@ -411,6 +425,8 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
     if (availableBotCount > maxAllowedBotCount &&
         (!sPlayerbotAIConfig.DisabledWithoutRealPlayer || realPlayerIsLogged))
         RemoveRandomBots();
+
+    // A real player waiting in a battleground queue gets level-matched bots logged in for his bracket.
 
     if (sPlayerbotAIConfig.SyncLevelWithPlayers && !players.empty())
     {
@@ -975,6 +991,534 @@ uint32 RandomPlayerbotMgr::GetScheduledBotCount()
         return static_cast<uint32>(minCount + range * sinceMinCount / riseDuration);
 
     return static_cast<uint32>(maxCount - range * (sinceMinCount - riseDuration) / fallDuration);
+}
+
+// Battleground fill: a real player sitting in a queue should not wait for random bots that happen to be
+// online in his level bracket. When the bracket is still short after BG_FILL_WAIT_SECONDS, log in random
+// bots whose character level falls inside it (both factions), and they queue on their own (BGJoinAction).
+void RandomPlayerbotMgr::UpdateBgFill()
+{
+    time_t const now = time(nullptr);
+    if (now < bgFillNextCheck)
+        return;
+    bgFillNextCheck = now + 10;
+
+    // Queues a real player is currently waiting in, with the bracket of his level.
+    std::map<std::pair<uint32, uint32>, PVPDifficultyEntry const*> waiting;
+    for (Player* player : players)
+    {
+        if (!player || !player->IsInWorld() || !player->GetSession() || player->GetSession()->IsBot())
+            continue;
+        if (player->InBattleground())
+            continue;
+
+        for (uint8 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
+        {
+            BattlegroundQueueTypeId queueTypeId = player->GetBattlegroundQueueTypeId(slot);
+            if (queueTypeId == BATTLEGROUND_QUEUE_NONE || !player->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+                continue;
+
+            BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(
+                BattlegroundTypeId(queueTypeId.BattlemasterListId));
+            if (!bgTemplate || bgTemplate->MapIDs.empty())
+                continue;
+
+            PVPDifficultyEntry const* bracket =
+                DB2Manager::GetBattlegroundBracketByLevel(bgTemplate->MapIDs.front(), player->GetLevel());
+            if (!bracket)
+                continue;
+
+            waiting.emplace(std::make_pair(queueTypeId.GetPacked(), uint32(bracket->GetBracketId())), bracket);
+        }
+    }
+
+    for (auto itr = bgFillSince.begin(); itr != bgFillSince.end();)
+        itr = waiting.find(itr->first) == waiting.end() ? bgFillSince.erase(itr) : std::next(itr);
+
+    for (auto const& [key, bracket] : waiting)
+    {
+        BattlegroundQueueTypeId queueTypeId = BattlegroundQueueTypeId::FromPacked(key.first);
+        BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(
+            BattlegroundTypeId(queueTypeId.BattlemasterListId));
+        if (!bgTemplate || bgTemplate->MapIDs.empty())
+            continue;
+
+        uint32 const minPerTeam = bgTemplate->GetMinPlayersPerTeam();
+        uint32 queuedAlliance = 0;
+        uint32 queuedHorde = 0;
+        for (auto const& [guid, other] : GetAllBots())
+        {
+            (void)guid;
+            if (!other || !other->IsInWorld() || other->InBattleground())
+                continue;
+            if (!other->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+                continue;
+
+            PVPDifficultyEntry const* otherBracket =
+                DB2Manager::GetBattlegroundBracketByLevel(bgTemplate->MapIDs.front(), other->GetLevel());
+            if (!otherBracket || otherBracket->GetBracketId() != bracket->GetBracketId())
+                continue;
+
+            (other->GetTeamId() == TEAM_ALLIANCE ? queuedAlliance : queuedHorde)++;
+        }
+
+        uint32 const needAlliance = minPerTeam > queuedAlliance ? minPerTeam - queuedAlliance : 0;
+        uint32 const needHorde = minPerTeam > queuedHorde ? minPerTeam - queuedHorde : 0;
+        if (!needAlliance && !needHorde)
+        {
+            bgFillSince.erase(key);
+            continue;
+        }
+
+        time_t& since = bgFillSince[key];
+        if (!since)
+            since = now;
+        if (now - since < BG_FILL_WAIT_SECONDS)
+            continue;
+
+        uint32 const allianceLogged = LogInBgFillers(bracket->MinLevel, bracket->MaxLevel, true, needAlliance);
+        uint32 const hordeLogged = LogInBgFillers(bracket->MinLevel, bracket->MaxLevel, false, needHorde);
+        TC_LOG_INFO("playerbots",
+                    "BG fill: bracket {} (levels {}-{}) short {}A/{}H, logged in {}A/{}H bots", uint32(bracket->GetBracketId()),
+                    uint32(bracket->MinLevel), uint32(bracket->MaxLevel), needAlliance, needHorde, allianceLogged, hordeLogged);
+
+        // Retry soon while candidates are missing, otherwise wait another full period before topping up.
+        since = allianceLogged + hordeLogged ? now : now - (BG_FILL_WAIT_SECONDS - 15);
+    }
+}
+
+// Schedules already-existing random-bot characters inside [minLevel, maxLevel] for login, so ProcessBot
+// brings them into the world on the next tick. Returns how many were scheduled.
+uint32 RandomPlayerbotMgr::LogInBgFillers(uint32 minLevel, uint32 maxLevel, bool alliance, uint32 want)
+{
+    if (!want || !minLevel || maxLevel < minLevel || rndBotTypeAccounts.empty())
+        return 0;
+
+    std::ostringstream accountList;
+    for (std::size_t i = 0; i < rndBotTypeAccounts.size(); ++i)
+    {
+        if (i)
+            accountList << ',';
+        accountList << rndBotTypeAccounts[i];
+    }
+
+    std::string const query = Trinity::StringFormat(
+        "SELECT guid, race FROM characters WHERE online = 0 AND level BETWEEN {} AND {} AND account IN ({})",
+        minLevel, maxLevel, accountList.str());
+    QueryResult result = CharacterDatabase.Query(query.c_str());
+    if (!result)
+        return 0;
+
+    std::vector<uint32> candidates;
+    do
+    {
+        Field* fields = result->Fetch();
+        uint32 guid = PlayerbotFieldGet<uint32>(fields[0]);
+        uint8 race = PlayerbotFieldGet<uint8>(fields[1]);
+        if (IsAlliance(race) != alliance)
+            continue;
+        if (GetPlayerBot(guid) || currentBots.contains(guid))
+            continue;
+        candidates.push_back(guid);
+    } while (result->NextRow());
+
+    std::mt19937 rng(std::chrono::steady_clock::now().time_since_epoch().count());
+    std::shuffle(candidates.begin(), candidates.end(), rng);
+
+    uint32 const count = std::min<uint32>(want, candidates.size());
+    for (uint32 i = 0; i < count; ++i)
+    {
+        SetEventValue(candidates[i], "add", 1, YEAR);
+        currentBots.insert(candidates[i]);
+        // Log in directly instead of waiting for the ProcessBot budget: with RandomBotAutologin off that
+        // loop does not run at all, and a real player is waiting for the match to fill.
+        AddPlayerBot(ObjectGuid::Create<HighGuid::Player>(candidates[i]), 0);
+    }
+
+    return count;
+}
+
+// 12.x counterpart of AC's CheckBgQueue(): snapshot the WSG queues and running instances so the join
+// decision has live per-bracket / per-team numbers. AC runs it on a boost thread every 35 s; here the
+// manager tick refreshes it right before it fills a queue, and the bots' own "bg join" action reads the
+// same table, so both paths agree on how many slots are still needed.
+void RandomPlayerbotMgr::CheckBgQueue()
+{
+    if (!sPlayerbotAIConfig.RandomBotJoinBG)
+        return;
+
+    BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BATTLEGROUND_WS);
+    if (!bgTemplate || bgTemplate->MapIDs.empty())
+        return;
+
+    BattlegroundQueueTypeId const queueTypeId =
+        sBattlegroundMgr->BGQueueTypeId(uint16(bgTemplate->Id), BattlegroundQueueIdType::Battleground, false, 0);
+    uint32 const queueKey = uint32(queueTypeId.GetPacked());
+    uint32 const mapId = uint32(bgTemplate->MapIDs.front());
+
+    // Reset this queue's brackets; keep the map entry itself (references into it stay valid).
+    for (int bracket = BG_BRACKET_ID_FIRST; bracket < MAX_BATTLEGROUND_BRACKETS; ++bracket)
+        BattlegroundData[queueKey][bracket] = BattlegroundInfo();
+
+    // How many simultaneously running instances per bracket bots may start on their own.
+    static uint32 const autoJoinInstances =
+        uint32(std::max(0, sConfigMgr->GetIntDefault("Playerbot.Bg.Wsg.Instances", 1)));
+    uint32 const autoJoinTarget = sPlayerbotAIConfig.RandomBotAutoJoinBG ? autoJoinInstances : 0;
+
+    auto addParticipant = [&](Player* participant, bool isBot)
+    {
+        // A bot that accepted an invite is between maps for a few seconds (IsInWorld false). Counting it
+        // as absent made the manager queue a whole second match while the first one was still landing.
+        if (!participant || (!participant->IsInWorld() && !participant->InBattleground()) ||
+            !participant->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+            return;
+
+        PVPDifficultyEntry const* diff = DB2Manager::GetBattlegroundBracketByLevel(mapId, participant->GetLevel());
+        if (!diff)
+            return;
+
+        Battleground* bg = participant->InBattleground() ? participant->GetBattleground() : nullptr;
+        if (bg && bg->GetTypeID() != BATTLEGROUND_WS)
+            bg = nullptr;
+
+        // A player who leveled up while queued keeps playing the bracket the instance was created for;
+        // the instance is authoritative, not his current level.
+        uint32 const bracket = bg ? uint32(bg->GetBracketId()) : uint32(diff->GetBracketId());
+        if (bracket >= MAX_BATTLEGROUND_BRACKETS)
+            return;
+
+        BattlegroundInfo& info = BattlegroundData[queueKey][bracket];
+        info.minLevel = diff->MinLevel;
+        info.maxLevel = diff->MaxLevel;
+
+        bool const alliance = participant->GetTeamId() == TEAM_ALLIANCE;
+
+        if (isBot)
+            (alliance ? info.bgAllianceBotCount : info.bgHordeBotCount) += 1;
+        else
+            (alliance ? info.bgAlliancePlayerCount : info.bgHordePlayerCount) += 1;
+
+        if (bg)
+        {
+            uint32 const instanceId = bg->GetInstanceID();
+            std::vector<uint32>& instances = isBot ? info.bgInstances : info.bgPlayerInstances;
+            if (std::find(instances.begin(), instances.end(), instanceId) == instances.end())
+                instances.push_back(instanceId);
+            info.bgInstanceCount = uint32(info.bgInstances.size());
+            // The classic client table reports 40 for WSG, but a start uses MinPlayersPerTeam (10) per side.
+            // The instance capacity must be the same number the queue target is built from.
+            info.bgInstanceCapacity[instanceId] =
+                std::min<uint32>(bg->GetMinPlayersPerTeam(), bg->GetMaxPlayersPerTeam());
+            if (isBot)
+                ++info.bgInstanceBots[instanceId][uint8(participant->GetTeamId())];
+            return;
+        }
+
+        // Not playing and not holding an invite: somebody is genuinely waiting in this bracket's queue.
+        GroupQueueInfo ginfo;
+        bool const invited = sBattlegroundMgr->GetBattlegroundQueue(queueTypeId)
+                                 .GetPlayerGroupInfoData(participant->GetGUID(), &ginfo) &&
+                             ginfo.IsInvitedToBGInstanceGUID;
+        if (!invited)
+            info.activeBgQueue = 1;
+    };
+
+    for (auto const& [guid, bot] : playerBots)
+    {
+        (void)guid;
+        if (IsRandomBot(bot))
+            addParticipant(bot, true);
+    }
+
+    for (Player* player : players)
+        addParticipant(player, false);
+
+    // A bracket nobody can queue for (bots live only in 10-19 .. 60 here) must not be marked active:
+    // it produced a log line and a demand target for every unused bracket on every scan.
+    bool bracketHasBots[MAX_BATTLEGROUND_BRACKETS] = {};
+    for (auto const& [guid, bot] : playerBots)
+    {
+        (void)guid;
+        if (!bot || !IsRandomBot(bot))
+            continue;
+        if (PVPDifficultyEntry const* diff = DB2Manager::GetBattlegroundBracketByLevel(mapId, bot->GetLevel()))
+        {
+            uint32 const bracket = uint32(diff->GetBracketId());
+            if (bracket < MAX_BATTLEGROUND_BRACKETS)
+                bracketHasBots[bracket] = true;
+        }
+    }
+
+    for (int bracket = BG_BRACKET_ID_FIRST; bracket < MAX_BATTLEGROUND_BRACKETS; ++bracket)
+    {
+        BattlegroundInfo& info = BattlegroundData[queueKey][bracket];
+        if (!bracketHasBots[bracket] && !info.minLevel && info.bgInstances.empty() && info.bgPlayerInstances.empty())
+            continue;
+
+        info.bgAutoJoinTarget = autoJoinTarget;
+        if (autoJoinTarget && info.bgInstanceCount < autoJoinTarget)
+            info.activeBgQueue = 1;
+    }
+}
+
+// Refreshes the queue/instance snapshot every 5 s and keeps the per-instance bot plan in sync. AC did the
+// refresh from a 35 s timer in UpdateAIInternal and assigned the plan on battleground start; this fork has
+// no battleground start hook for modules, so an instance gets one random plan per team the first time it
+// shows up, and the plan is dropped when the instance is gone.
+void RandomPlayerbotMgr::UpdateBgState()
+{
+    if (!sPlayerbotAIConfig.RandomBotJoinBG)
+        return;
+
+    time_t const now = time(nullptr);
+    if (now < bgStateNext)
+        return;
+    bgStateNext = now + 5;
+
+    CheckBgQueue();
+
+    std::set<uint32> liveInstances;
+    for (auto const& [queueKey, brackets] : BattlegroundData)
+    {
+        (void)queueKey;
+        for (auto const& [bracketId, info] : brackets)
+        {
+            (void)bracketId;
+            liveInstances.insert(info.bgInstances.begin(), info.bgInstances.end());
+            liveInstances.insert(info.bgPlayerInstances.begin(), info.bgPlayerInstances.end());
+        }
+    }
+
+    for (uint32 instanceId : liveInstances)
+        BGTactics::EnsureBotStrategies(instanceId);
+    BGTactics::PruneBotStrategies(liveInstances);
+
+    if (now >= bgLogNext)
+    {
+        bgLogNext = now + 30;
+        LogBattlegroundInfo();
+    }
+}
+
+void RandomPlayerbotMgr::LogBattlegroundInfo()
+{
+    for (auto const& [queueKey, brackets] : BattlegroundData)
+    {
+        for (auto const& [bracketId, info] : brackets)
+        {
+            if (!info.bgAllianceBotCount && !info.bgHordeBotCount && !info.bgAlliancePlayerCount &&
+                !info.bgHordePlayerCount && info.bgInstances.empty() && info.bgPlayerInstances.empty() &&
+                !info.activeBgQueue)
+                continue;
+
+            TC_LOG_INFO("playerbots",
+                        "BG state: queue {} bracket {} levels {}-{} players A:{} H:{} bots A:{} H:{} instances {} "
+                        "(player {}) active {} target {}",
+                        queueKey, bracketId, info.minLevel, info.maxLevel, info.bgAlliancePlayerCount,
+                        info.bgHordePlayerCount, info.bgAllianceBotCount, info.bgHordeBotCount,
+                        uint32(info.bgInstances.size()), uint32(info.bgPlayerInstances.size()), info.activeBgQueue,
+                        info.bgAutoJoinTarget);
+        }
+    }
+
+    // Per running match: is anyone carrying, is anyone actually fighting, and are the returners reaching
+    // the base they were sent to. This is the cheapest way to tell a tactical stall from a movement one.
+    struct InstanceSummary
+    {
+        uint32 alliance = 0;
+        uint32 horde = 0;
+        uint32 carriers = 0;
+        uint32 inCombat = 0;
+        uint32 pvpFlagged = 0;
+        uint32 hasVictim = 0;
+        uint32 nearOwnBase = 0;
+        uint32 nearEnemyBase = 0;
+    };
+    std::map<uint32, InstanceSummary> instances;
+    for (auto const& [guid, bot] : playerBots)
+    {
+        (void)guid;
+        if (!bot || !bot->IsInWorld() || !bot->InBattleground())
+            continue;
+
+        Battleground* bg = bot->GetBattleground();
+        if (!bg || bg->GetTypeID() != BATTLEGROUND_WS)
+            continue;
+
+        InstanceSummary& summary = instances[bg->GetInstanceID()];
+        bool const alliance = bot->GetTeamId() == TEAM_ALLIANCE;
+        (alliance ? summary.alliance : summary.horde)++;
+
+        if (bg->GetFlagPickerGUIDForAI(TEAM_ALLIANCE) == bot->GetGUID() ||
+            bg->GetFlagPickerGUIDForAI(TEAM_HORDE) == bot->GetGUID())
+            ++summary.carriers;
+        if (bot->IsInCombat())
+            ++summary.inCombat;
+        if (bot->IsPvP())
+            ++summary.pvpFlagged;
+        if (bot->GetVictim())
+            ++summary.hasVictim;
+
+        float const ownX = alliance ? 1539.219f : 915.958f;
+        float const ownY = alliance ? 1481.747f : 1433.925f;
+        float const enemyX = alliance ? 915.958f : 1539.219f;
+        float const enemyY = alliance ? 1433.925f : 1481.747f;
+        if (bot->GetExactDist2d(ownX, ownY) < 40.0f)
+            ++summary.nearOwnBase;
+        if (bot->GetExactDist2d(enemyX, enemyY) < 40.0f)
+            ++summary.nearEnemyBase;
+    }
+
+    for (auto const& [instanceId, summary] : instances)
+        TC_LOG_INFO("playerbots",
+                    "BG instance {}: bots A:{} H:{} carriers {} inCombat {} pvp {} victim {} nearOwnBase {} "
+                    "nearEnemyBase {}",
+                    instanceId, summary.alliance, summary.horde, summary.carriers, summary.inCombat,
+                    summary.pvpFlagged, summary.hasVictim, summary.nearOwnBase, summary.nearEnemyBase);
+}
+
+// from the manager tick. The bots have their own "bg join" action, but it lives in the non-combat engine,
+// and a bot that is fighting mobs never runs that engine - with 500 bots only a handful ever queued.
+void RandomPlayerbotMgr::UpdateBgAutoQueue()
+{
+    if (!sPlayerbotAIConfig.RandomBotJoinBG || !sPlayerbotAIConfig.RandomBotAutoJoinBG)
+        return;
+
+    time_t const now = time(nullptr);
+    if (now < bgAutoQueueNext)
+        return;
+    bgAutoQueueNext = now + 5;
+
+    // Accept outstanding invites first: the "bg invite active" trigger has the same non-combat engine problem
+    // as "bg join", and an invite the bot never takes just expires.
+    uint32 pendingInvites = 0;
+    uint32 accepted = 0;
+    for (auto const& [guid, bot] : playerBots)
+    {
+        (void)guid;
+        if (!bot || !bot->IsInWorld() || !IsRandomBot(bot))
+            continue;
+
+        for (uint8 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
+        {
+            BattlegroundQueueTypeId qId = bot->GetBattlegroundQueueTypeId(slot);
+            if (qId == BATTLEGROUND_QUEUE_NONE)
+                continue;
+            GroupQueueInfo info;
+            if (sBattlegroundMgr->GetBattlegroundQueue(qId).GetPlayerGroupInfoData(bot->GetGUID(), &info) &&
+                info.IsInvitedToBGInstanceGUID)
+            {
+                ++pendingInvites;
+                if (BGStatusAction::AcceptInvite(bot))
+                    ++accepted;
+                break;
+            }
+        }
+    }
+
+    if (pendingInvites || accepted)
+        TC_LOG_ERROR("playerbots", "BG invites: {} pending, {} accepted this tick", pendingInvites, accepted);
+
+    BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BATTLEGROUND_WS);
+    if (!bgTemplate || bgTemplate->MapIDs.empty())
+        return;
+
+    BattlegroundQueueTypeId const queueTypeId =
+        sBattlegroundMgr->BGQueueTypeId(uint16(bgTemplate->Id), BattlegroundQueueIdType::Battleground, false, 0);
+    uint32 const mapId = uint32(bgTemplate->MapIDs.front());
+    uint32 const teamSize = std::min<uint32>(bgTemplate->GetMinPlayersPerTeam(), bgTemplate->GetMaxPlayersPerTeam());
+    uint32 const queueKey = uint32(queueTypeId.GetPacked());
+
+    // Refresh the live numbers (queues + running instances) before deciding how many bots are missing.
+    CheckBgQueue();
+
+    auto const queueIt = BattlegroundData.find(queueKey);
+    if (queueIt == BattlegroundData.end())
+        return;
+
+    for (uint8 team = 0; team < PVP_TEAMS_COUNT; ++team)
+    {
+        for (auto const& [bracketId, info] : queueIt->second)
+        {
+            uint32 const have = team == TEAM_ALLIANCE
+                                    ? info.bgAllianceBotCount + info.bgAlliancePlayerCount
+                                    : info.bgHordeBotCount + info.bgHordePlayerCount;
+            uint32 const target = info.DemandedBgSlotsPerTeam(teamSize, TeamId(team));
+            if (have >= target)
+                continue;
+
+            uint32 need = target - have;
+            uint32 added = 0;
+            for (auto const& [guid, bot] : playerBots)
+            {
+                if (!need || !bot || !bot->IsInWorld() || !IsRandomBot(bot))
+                    continue;
+                if (bot->GetTeamId() != team)
+                    continue;
+                if (bot->InBattlegroundQueueForBattlegroundQueueType(queueTypeId) || bot->InBattleground() ||
+                    !bot->IsAlive() || bot->IsInCombat() || bot->IsDeserter() || !bot->HasFreeBattlegroundQueueId())
+                    continue;
+                if (PVPDifficultyEntry const* diff = DB2Manager::GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
+                    !diff || uint32(diff->GetBracketId()) != bracketId)
+                    continue;
+                if (IsRealPlayer(GET_PLAYERBOT_AI(bot) ? GET_PLAYERBOT_AI(bot)->GetMaster() : nullptr))
+                    continue;
+
+                if (BGJoinAction::Enqueue(bot, queueTypeId))
+                {
+                    ++added;
+                    --need;
+                }
+            }
+
+            if (added)
+                TC_LOG_INFO("playerbots", "BG auto queue: bracket {} team {} +{} bots ({} present, target {})", bracketId,
+                            team, added, have, target);
+        }
+    }
+}
+
+// A match that reached STATUS_WAIT_LEAVE is over: the scoreboard is up and the core will evict everyone two
+// minutes later. Bots have no client to press "leave", and 12.x does not hand them a status packet they can
+// parse, so they leave here - which also empties the battle so the manager can start the next one.
+void RandomPlayerbotMgr::UpdateBgLeavers()
+{
+    if (!sPlayerbotAIConfig.RandomBotJoinBG)
+        return;
+
+    time_t const now = time(nullptr);
+    if (now < bgLeaveNext)
+        return;
+    bgLeaveNext = now + 5;
+
+    uint32 left = 0;
+    for (auto const& [guid, bot] : playerBots)
+    {
+        (void)guid;
+        if (!bot || !bot->IsInWorld() || !IsRandomBot(bot) || !bot->InBattleground())
+            continue;
+
+        Battleground* bg = bot->GetBattleground();
+        if (!bg || bg->GetTypeID() != BATTLEGROUND_WS || bg->GetStatus() != STATUS_WAIT_LEAVE)
+            continue;
+
+        TC_LOG_INFO("playerbots", "BG leave: {} lvl {} leaves finished WSG (instance {}), {} ms left", bot->GetName(),
+                    bot->GetLevel(), bg->GetInstanceID(), bg->GetRemainingTime());
+        bot->LeaveBattleground(true);
+        ++left;
+
+        if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+        {
+            botAI->ChangeStrategy("-warsong", BOT_STATE_COMBAT);
+            botAI->ChangeStrategy("-warsong", BOT_STATE_NON_COMBAT);
+            botAI->ResetStrategies();
+            botAI->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
+            botAI->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
+        }
+    }
+
+    if (left)
+        TC_LOG_INFO("playerbots", "BG leave: {} bots left finished WSG matches", left);
 }
 
 void RandomPlayerbotMgr::CheckPlayers()

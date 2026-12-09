@@ -29,6 +29,11 @@ EndScriptData */
 // agents parse it directly.
 
 #include "ScriptMgr.h"
+#include "Battleground.h"
+#include <array>
+#include <map>
+#include <set>
+#include "BattlegroundMgr.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "ChatCommandTags.h"
@@ -244,6 +249,76 @@ namespace
         }
         json += "]}}";
         SendJson(handler, json);
+        return true;
+    }
+
+    // .q bg - live battleground view: every running instance (map, bracket, phase, match clock, score,
+    // players per side) plus the Warsong Gulch queue per level bracket. Lets an external tool follow a
+    // match over SOAP instead of grepping the server log.
+    bool HandleQueryBattlegroundCommand(ChatHandler* handler)
+    {
+        BattlegroundQueueTypeId const wsQueueId =
+            BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_WS, BattlegroundQueueIdType::Battleground, false, 0);
+        BattlegroundTemplate const* wsTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BATTLEGROUND_WS);
+        uint32 const wsMapId = (wsTemplate && !wsTemplate->MapIDs.empty()) ? uint32(wsTemplate->MapIDs.front()) : 489;
+
+        std::string instances = "[";
+        bool firstInstance = true;
+        std::set<uint32> seen;
+
+        // bracket -> queued per team (0 alliance, 1 horde)
+        std::map<uint32, std::array<uint32, 2>> queued;
+
+        for (auto const& entry : sWorld->GetAllSessions())
+        {
+            WorldSession* session = entry.second;
+            Player* player = session ? session->GetPlayer() : nullptr;
+            if (!player || !player->IsInWorld())
+                continue;
+
+            if (Battleground* bg = player->GetBattleground())
+            {
+                if (seen.insert(bg->GetInstanceID()).second)
+                {
+                    if (!firstInstance)
+                        instances += ',';
+                    firstInstance = false;
+
+                    instances += "{\"instance\":" + std::to_string(bg->GetInstanceID())
+                        + ",\"map\":" + std::to_string(bg->GetMapId())
+                        + ",\"bracket\":" + std::to_string(uint32(bg->GetBracketId()))
+                        + ",\"status\":" + std::to_string(uint32(bg->GetStatus()))
+                        + ",\"elapsedMs\":" + std::to_string(bg->GetElapsedTime())
+                        + ",\"scoreA\":" + std::to_string(bg->GetTeamScore(TEAM_ALLIANCE))
+                        + ",\"scoreH\":" + std::to_string(bg->GetTeamScore(TEAM_HORDE))
+                        + ",\"playersA\":" + std::to_string(bg->GetPlayersCountByTeam(ALLIANCE))
+                        + ",\"playersH\":" + std::to_string(bg->GetPlayersCountByTeam(HORDE))
+                        + "}";
+                }
+            }
+            else if (player->InBattlegroundQueueForBattlegroundQueueType(wsQueueId))
+            {
+                PVPDifficultyEntry const* diff =
+                    DB2Manager::GetBattlegroundBracketByLevel(wsMapId, player->GetLevel());
+                if (diff)
+                    ++queued[uint32(diff->GetBracketId())][player->GetTeamId() == TEAM_ALLIANCE ? 0 : 1];
+            }
+        }
+        instances += "]";
+
+        std::string queues = "[";
+        bool firstQueue = true;
+        for (auto const& [bracket, counts] : queued)
+        {
+            if (!firstQueue)
+                queues += ',';
+            firstQueue = false;
+            queues += "{\"bracket\":" + std::to_string(bracket) + ",\"queuedA\":" + std::to_string(counts[0]) +
+                      ",\"queuedH\":" + std::to_string(counts[1]) + "}";
+        }
+        queues += "]";
+
+        SendJson(handler, "{\"v\":1,\"ok\":true,\"data\":{\"battlegrounds\":" + instances + ",\"queues\":" + queues + "}}");
         return true;
     }
 
@@ -542,6 +617,7 @@ namespace
                 { "players", HandleQueryPlayersCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
                 { "quest",  HandleQueryQuestCommand,  rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
                 { "instance", HandleQueryInstanceCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
+                { "bg",     HandleQueryBattlegroundCommand, rbac::RBAC_PERM_COMMAND_DEBUG, Console::Yes },
             };
             static ChatCommandTable commandTable =
             {

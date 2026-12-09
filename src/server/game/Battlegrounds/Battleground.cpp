@@ -204,6 +204,10 @@ void Battleground::Update(uint32 diff)
     if (GetStatus() == STATUS_WAIT_JOIN)
         m_ResetStatTimer += diff;
 
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            script->OnUpdate(diff);
+
     PostUpdateImpl(diff);
 }
 
@@ -277,12 +281,24 @@ inline void Battleground::_ProcessOfflineQueue()
     }
 }
 
+namespace
+{
+// A match that starts at the configured minimum (e.g. 10 per side) used to end prematurely as soon as one
+// player dropped below that same number. The early-finish threshold is separate and lower.
+uint32 GetPrematureFinishMinPlayers(Battleground const* bg)
+{
+    int32 const configured = sConfigMgr->GetIntDefault("Playerbot.Bg.PrematureMinPlayers", 0);
+    return configured > 0 ? uint32(configured) : uint32(bg->GetMinPlayersPerTeam());
+}
+}
+
 Team Battleground::GetPrematureWinner()
 {
     Team winner = TEAM_OTHER;
-    if (GetPlayersCountByTeam(ALLIANCE) >= GetMinPlayersPerTeam())
+    uint32 const minPlayers = GetPrematureFinishMinPlayers(this);
+    if (GetPlayersCountByTeam(ALLIANCE) >= minPlayers)
         winner = ALLIANCE;
-    else if (GetPlayersCountByTeam(HORDE) >= GetMinPlayersPerTeam())
+    else if (GetPlayersCountByTeam(HORDE) >= minPlayers)
         winner = HORDE;
 
     return winner;
@@ -295,7 +311,7 @@ inline void Battleground::_ProcessProgress(uint32 diff)
     // *********************************************************
     // if less then minimum players are in on one side, then start premature finish timer
     bool broadcastStatusUpdate = false;
-    if (!sBattlegroundMgr->isTesting() && sBattlegroundMgr->GetPrematureFinishTime() && (GetPlayersCountByTeam(ALLIANCE) < GetMinPlayersPerTeam() || GetPlayersCountByTeam(HORDE) < GetMinPlayersPerTeam()))
+    if (!sBattlegroundMgr->isTesting() && sBattlegroundMgr->GetPrematureFinishTime() && (GetPlayersCountByTeam(ALLIANCE) < GetPrematureFinishMinPlayers(this) || GetPlayersCountByTeam(HORDE) < GetPrematureFinishMinPlayers(this)))
     {
         if (!m_PrematureCountDown)
         {
@@ -515,6 +531,24 @@ BattlegroundMap* Battleground::GetBgMap() const
     return m_Map;
 }
 
+uint8 Battleground::GetFlagStateForAI(TeamId flagTeam) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetFlagStateForAI(flagTeam);
+
+    return 0;
+}
+
+ObjectGuid Battleground::GetFlagPickerGUIDForAI(TeamId flagTeam) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetFlagPickerGUIDForAI(flagTeam);
+
+    return ObjectGuid::Empty;
+}
+
 WorldSafeLocsEntry const* Battleground::GetTeamStartPosition(TeamId teamId) const
 {
     ASSERT(teamId < TEAM_NEUTRAL);
@@ -730,6 +764,8 @@ void Battleground::UpdateWorldState(int32 worldStateId, int32 value, bool hidden
 
 void Battleground::EndBattleground(Team winner)
 {
+    TC_LOG_INFO("bg.battleground", "EndBattleground: instance {} winner {} status {} elapsed {} ms remaining {} ms",
+                GetInstanceID(), uint32(winner), uint32(GetStatus()), GetElapsedTime(), GetRemainingTime());
     RemoveFromBGFreeSlotQueue();
 
     bool guildAwarded = false;

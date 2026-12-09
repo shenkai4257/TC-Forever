@@ -238,6 +238,20 @@ bool CheckMountStateAction::isUseful()
         !bot->movespline->Finalized())
         return false;
 
+    // BG Logic
+    if (bot->InBattleground())
+    {
+        // AC skipped mounting while carrying a battleground flag by testing the
+        // per-map flag spell ids (WSG/EY). 12.x has no batleground-flag aura type,
+        // and on 1.6x a flag carrier cannot mount anyway (the core refuses it), so
+        // the explicit check is dropped instead of guessing spell ids.
+
+        // Only mount if BG starts in less than 30 sec
+        if (Battleground* bg = bot->GetBattleground())
+            if (bg->GetStatus() == STATUS_WAIT_JOIN && bg->GetStartDelayTime() > BG_START_DELAY_30S)
+                return false;
+    }
+
     return true;
 }
 

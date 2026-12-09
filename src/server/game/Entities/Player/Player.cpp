@@ -1279,9 +1279,15 @@ void Player::ToggleAFK()
     else
         SetPlayerFlag(PLAYER_FLAGS_AFK);
 
-    // afk player not allowed in battleground
-    if (!GetSession()->HasPermission(rbac::RBAC_PERM_CAN_AFK_ON_BATTLEGROUND) && isAFK() && InBattleground() && !InArena())
+    // Classic 1.60: /afk in a battleground leaves it, for everyone. The retail-era
+    // RBAC_PERM_CAN_AFK_ON_BATTLEGROUND escape hatch is not used here: on this realm the role rows grant it
+    // to no one in a predictable way (an account that has it just keeps standing in the match while the
+    // client shows "away"), and there is no way for a player to tell why.
+    if (isAFK() && InBattleground() && !InArena())
+    {
+        TC_LOG_INFO("bg.battleground", "Player {} leaves battleground {} by /afk", GetName(), GetBattleground()->GetInstanceID());
         LeaveBattleground();
+    }
 }
 
 void Player::ToggleDND()
@@ -24030,11 +24036,42 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
     // exit areatriggers before saving to remove auras applied by them
     pet->ExitAllAreaTriggers();
 
+    // Only the stable's current pet belongs in the stable bookkeeping and the DB rows below. A
+    // controlled pet that is not - a stale stable entry, or one handed to the unit outside the
+    // stable system (random bots get their hunter pet that way) - used to abort the server here
+    // whenever it left the world (logout, instance change). Detach such a pet without saving.
+    PetStable::PetInfo const* currentPet = m_petStable->GetCurrentPet();
+    bool const isCurrentStablePet =
+        currentPet && pet->GetCharmInfo() && currentPet->PetNumber == pet->GetCharmInfo()->GetPetNumber();
+
+    if (!isCurrentStablePet)
+    {
+        TC_LOG_WARN("entities.pet",
+                    "Player::RemovePet: player '{}' ({}) removes pet (Entry: {}, PetNumber: {}, Mode: {}) that is not its "
+                    "stable's current pet; dropping it without saving",
+                    GetName(), GetGUID().ToString(), pet->GetEntry(),
+                    pet->GetCharmInfo() ? pet->GetCharmInfo()->GetPetNumber() : 0, uint32(mode));
+        SetMinion(pet, false);
+
+        if (!pet->IsLoading())
+            pet->AddObjectToRemoveList();
+        pet->m_removed = true;
+
+        if (pet->isControlled())
+        {
+            WorldPackets::Pet::PetSpells petSpellsPacket;
+            SendDirectMessage(petSpellsPacket.Write());
+
+            if (GetGroup())
+                SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET);
+        }
+
+        return;
+    }
+
     // only if current pet in slot
     pet->SavePetToDB(mode);
 
-    PetStable::PetInfo const* currentPet = m_petStable->GetCurrentPet();
-    ASSERT(currentPet && currentPet->PetNumber == pet->GetCharmInfo()->GetPetNumber());
     if (mode == PET_SAVE_NOT_IN_SLOT)
         m_petStable->CurrentPetIndex.reset();
     else if (mode == PET_SAVE_AS_DELETED)

@@ -12,6 +12,7 @@
 #include "AcceptQuestAction.h"
 #include "AcceptResurrectAction.h"
 #include "AreaTriggerAction.h"
+#include "BattleGroundJoinAction.h"
 #include "CheckMountStateAction.h"
 #include "EquipAction.h"
 #include "GuildAcceptAction.h"
@@ -93,9 +94,21 @@ public:
         creators["inventory change failure"] = &WorldPacketActionContext::inventory_change_failure;
         creators["petition sign"] = &WorldPacketActionContext::petition_sign;
         creators["see spell"] = &WorldPacketActionContext::see_spell;
+
+        creators["bg status check"] = &WorldPacketActionContext::bg_status_check;
+        creators["bg strategy check"] = &WorldPacketActionContext::bg_strategy_check;
+        creators["bg status"] = &WorldPacketActionContext::bg_status;
+        creators["bg join"] = &WorldPacketActionContext::bg_join;
+        creators["bg leave"] = &WorldPacketActionContext::bg_leave;
     }
 
 private:
+    static Action* bg_status_check(PlayerbotAI* botAI) { return new BGStatusCheckAction(botAI); }
+    static Action* bg_strategy_check(PlayerbotAI* botAI) { return new BGStrategyCheckAction(botAI); }
+    static Action* bg_status(PlayerbotAI* botAI) { return new BGStatusAction(botAI); }
+    static Action* bg_join(PlayerbotAI* botAI) { return new BGJoinAction(botAI); }
+    static Action* bg_leave(PlayerbotAI* botAI) { return new BGLeaveAction(botAI); }
+
     static Action* inventory_change_failure(PlayerbotAI* botAI) { return new InventoryChangeFailureAction(botAI); }
     static Action* guild_accept(PlayerbotAI* botAI) { return new GuildAcceptAction(botAI); }
     static Action* security_check(PlayerbotAI* botAI) { return new SecurityCheckAction(botAI); }

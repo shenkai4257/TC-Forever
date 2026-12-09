@@ -598,6 +598,23 @@ void Pet::SavePetToDB(PetSaveMode mode)
         mode = PET_SAVE_NOT_IN_SLOT;
     }
 
+    // Only the pet the stable knows as current has a row of its own to write (and the ASSERT further
+    // down says so). Anything else - a stale stable entry, or a pet handed to the unit outside the
+    // stable system - has nothing to save, and aborting the server over it (random bots autosaving or
+    // logging out with such a pet) is worse than dropping the save.
+    if (mode != PET_SAVE_AS_DELETED)
+    {
+        PetStable::PetInfo const* stableCurrent = owner->GetPetStable() ? owner->GetPetStable()->GetCurrentPet() : nullptr;
+        if (!stableCurrent || stableCurrent->PetNumber != m_charmInfo->GetPetNumber())
+        {
+            TC_LOG_WARN("entities.pet",
+                        "Pet::SavePetToDB: pet (Entry: {}, PetNumber: {}, Mode: {}) of {} is not its stable's current pet; "
+                        "skipping the save",
+                        GetEntry(), m_charmInfo->GetPetNumber(), uint32(mode), owner->GetName());
+            return;
+        }
+    }
+
     uint32 curhealth = GetHealth();
     uint32 curmana = GetPower(HasHappiness() ? POWER_HAPPINESS : POWER_MANA);    // Classic 1.60: hunter pets save happiness
 

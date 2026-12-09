@@ -259,6 +259,15 @@ PlayerbotAI::PlayerbotAI(Player* bot)
     botOutgoingPacketHandlers.AddHandler(SMSG_QUEST_CONFIRM_ACCEPT, "confirm quest");
     // A timed quest ran out: the bot abandons it (QuestUpdateFailedTimerAction).
     botOutgoingPacketHandlers.AddHandler(SMSG_QUEST_UPDATE_FAILED_TIMER, "quest update failed timer");
+
+    // Battleground status. 12.x splits the single 3.3.5 SMSG_BATTLEFIELD_STATUS into one opcode per
+    // state; AC's bot accepted invites and left finished matches from the packet, so all the states a
+    // running match sends to a bot are routed to the same handler here.
+    botOutgoingPacketHandlers.AddHandler(SMSG_BATTLEFIELD_STATUS_NEED_CONFIRMATION, "bg status");
+    botOutgoingPacketHandlers.AddHandler(SMSG_BATTLEFIELD_STATUS_ACTIVE, "bg status");
+    botOutgoingPacketHandlers.AddHandler(SMSG_BATTLEFIELD_STATUS_QUEUED, "bg status");
+    botOutgoingPacketHandlers.AddHandler(SMSG_BATTLEFIELD_STATUS_NONE, "bg status");
+    botOutgoingPacketHandlers.AddHandler(SMSG_BATTLEFIELD_STATUS_FAILED, "bg status");
 }
 
 PlayerbotAI::~PlayerbotAI()
@@ -5127,7 +5136,7 @@ std::string const PlayerbotAI::HandleRemoteCommand(std::string const command)
     {
         std::ostringstream out;
         out << bot->GetPositionX() << " " << bot->GetPositionY() << " " << bot->GetPositionZ() << " " << bot->GetMapId()
-            << " " << bot->GetOrientation();
+            << " " << bot->GetOrientation() << " inst=" << bot->GetInstanceId();
 
         if (AreaTableEntry const* zoneEntry = sAreaTableStore.LookupEntry(bot->GetZoneId()))
             out << " |" << zoneEntry->AreaName[LOCALE_enUS] << "|";

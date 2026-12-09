@@ -971,6 +971,17 @@ public:
     bool IsActive() override;
 };
 
+class TimerBGTrigger : public Trigger
+{
+public:
+    TimerBGTrigger(PlayerbotAI* botAI) : Trigger(botAI, "timer bg"), lastCheck(0) {}
+
+    bool IsActive() override;
+
+private:
+    time_t lastCheck;
+};
+
 // Generic PvP and vehicle state (they used to live with the battleground triggers).
 class EnemyPlayerNear : public Trigger
 {

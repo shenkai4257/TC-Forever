@@ -304,7 +304,7 @@ private:
     ObjectGuid m_newLeaderGuid;
 };
 
-// Bot logout group cleanup operation
+// Form arena group
 class BotLogoutGroupCleanupOperation : public PlayerbotOperation
 {
 public:

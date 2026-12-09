@@ -6,6 +6,7 @@
 
 #include "AiFactory.h"
 #include "Api/ClassicSpec.h"
+#include "BattlegroundMgr.h"
 #include "DruidAiObjectContext.h"
 #include "Engine.h"
 #include "Group.h"
@@ -438,6 +439,21 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             }
         }
     }
+    // Battleground switch
+    if (player->InBattleground() && player->GetBattleground())
+    {
+        BattlegroundTypeId bgType = player->GetBattlegroundTypeId();
+        if (bgType == BATTLEGROUND_RB)
+            bgType = player->GetBattleground()->GetTypeID();
+
+        if (bgType == BATTLEGROUND_WS)
+            engine->addStrategy("warsong", false);
+        else if (bgType == BATTLEGROUND_AV)
+            engine->addStrategy("alterac", false);
+        else if (bgType == BATTLEGROUND_AB)
+            engine->addStrategy("arathi", false);
+    }
+
     if (sRandomPlayerbotMgr.IsRandomBot(player))
         engine->ChangeStrategy(sPlayerbotAIConfig.RandomBotCombatStrategies);
     else
@@ -560,6 +576,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             else
                 nonCombatEngine->addStrategy("move random", false);
 
+            if (sPlayerbotAIConfig.RandomBotJoinBG)
+                nonCombatEngine->addStrategy("bg", false);
+
             // if (!master || GET_PLAYERBOT_AI(master))
             //     nonCombatEngine->addStrategy("maintenance");
 
@@ -605,6 +624,41 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
     else
         nonCombatEngine->ChangeStrategy(sPlayerbotAIConfig.NonCombatStrategies);
 
+    // Battleground switch
+    if (player->InBattleground() && player->GetBattleground())
+    {
+        nonCombatEngine->addStrategiesNoInit("nc", "chat", "default", "force rebuff", "buff", "food", "mount", "pvp",
+                                             "dps assist", "emote", nullptr);
+        nonCombatEngine->removeStrategy("custom::say", false);
+        nonCombatEngine->removeStrategy("travel", false);
+        nonCombatEngine->removeStrategy("rpg", false);
+        nonCombatEngine->removeStrategy("grind", false);
+
+        BattlegroundTypeId bgType = player->GetBattlegroundTypeId();
+        if (bgType == BATTLEGROUND_RB)
+            bgType = player->GetBattleground()->GetTypeID();
+
+        if (bgType == BATTLEGROUND_AV || bgType == BATTLEGROUND_WS || bgType == BATTLEGROUND_AB)
+        {
+            nonCombatEngine->addStrategy("battleground", false);
+
+            static time_t lastDiag = 0;
+            time_t const now = time(nullptr);
+            if (now - lastDiag >= 2)
+            {
+                lastDiag = now;
+                TC_LOG_ERROR("playerbots", "BG switch: {} bgType {} bottlegroundInstalled={}", player->GetName(),
+                             uint32(bgType), nonCombatEngine->HasStrategy("battleground") ? 1 : 0);
+            }
+        }
+
+        if (bgType == BATTLEGROUND_WS)
+            nonCombatEngine->addStrategy("warsong", false);
+        else if (bgType == BATTLEGROUND_AV)
+            nonCombatEngine->addStrategy("alterac", false);
+        else if (bgType == BATTLEGROUND_AB)
+            nonCombatEngine->addStrategy("arathi", false);
+    }
 }
 
 Engine* AiFactory::createNonCombatEngine(Player* player, PlayerbotAI* const facade, AiObjectContext* aiObjectContext)

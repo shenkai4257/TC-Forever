@@ -640,6 +640,7 @@ public:
     void RecordQuestDropped(uint32 questId, QuestDropReason reason);
     void RecordQuestAbandoned(uint32 questId, QuestAbandonReason reason);
     std::unordered_set<uint32> lowPriorityQuest;
+    time_t bgReleaseAttemptTime = 0;
     ForceRebuffState forceRebuff;
     uint32 swimCheckTimer = 0;  // ms since the last terrain/liquid refresh (see UpdateAI)
 

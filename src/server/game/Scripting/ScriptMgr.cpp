@@ -1738,6 +1738,8 @@ BattlegroundScript* ScriptMgr::CreateBattlegroundData(BattlegroundMap* map)
     ASSERT(map);
 
     GET_SCRIPT_RET(BattlegroundMapScript, map->GetScriptId(), tmpscript, NULL);
+    TC_LOG_ERROR("bg.battleground", "CreateBattlegroundData: map {} script id {} -> '{}'", map->GetId(),
+                 map->GetScriptId(), tmpscript->GetName());
     return tmpscript->GetBattlegroundScript(map);
 }
 

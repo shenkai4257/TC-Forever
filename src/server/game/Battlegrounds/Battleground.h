@@ -403,6 +403,10 @@ class TC_GAME_API Battleground
         GameObject* GetBGObject(uint32 type, bool logError = true);
         Creature* GetBGCreature(uint32 type, bool logError = true);
 
+        // Objective state published by the map's BattlegroundScript (0/Empty if unsupported).
+        uint8 GetFlagStateForAI(TeamId flagTeam) const;
+        ObjectGuid GetFlagPickerGUIDForAI(TeamId flagTeam) const;
+
         // Location
         uint32 GetMapId() const;
 

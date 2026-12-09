@@ -3851,8 +3851,14 @@ void BattlegroundMap::InitScriptData()
     if (BattlegroundScriptTemplate const* scriptTemplate = sBattlegroundMgr->FindBattlegroundScriptTemplate(GetId(), GetBG()->GetTypeID()))
     {
         _scriptId = scriptTemplate->ScriptId;
+        TC_LOG_ERROR("bg.battleground", "InitScriptData: map {} type {} -> template script id {} '{}'", GetId(),
+                     uint32(GetBG()->GetTypeID()), _scriptId, sObjectMgr->GetScriptName(_scriptId));
         _battlegroundScript.reset(sScriptMgr->CreateBattlegroundData(this));
+        TC_LOG_ERROR("bg.battleground", "InitScriptData: map {} bound={}", GetId(), _battlegroundScript ? "yes" : "no");
     }
+    else
+        TC_LOG_ERROR("bg.battleground", "InitScriptData: map {} type {} has no script template", GetId(),
+                     uint32(GetBG()->GetTypeID()));
 
     // Make sure every battleground has a default script
     if (!_battlegroundScript)
@@ -3909,8 +3915,10 @@ void BattlegroundMap::RemoveAllPlayers()
 
 void BattlegroundMap::Update(uint32 diff)
 {
+    // The battleground script is ticked from Battleground::Update instead: that one is guaranteed to run for
+    // the instance (it drives the join/leave phase), while this map update path did not reach it, which kept
+    // the WSG match clock at zero and matches from ever ending.
     Map::Update(diff);
-    _battlegroundScript->OnUpdate(diff);
 }
 
 AreaTrigger* Map::GetAreaTrigger(ObjectGuid const& guid)

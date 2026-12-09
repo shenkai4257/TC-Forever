@@ -402,6 +402,12 @@ bool PlayerbotAIConfig::Initialize()
     ThunderfuryRepliesChance = sConfigMgr->GetIntDefault("Playerbots.ThunderfuryRepliesChance", 40);  // 0-100
     GuildRepliesRate = sConfigMgr->GetIntDefault("Playerbots.GuildRepliesRate", 100);                 // 0-100
 
+    RandomBotJoinBG = sConfigMgr->GetBoolDefault("Playerbots.RandomBotJoinBG", true);
+    // 0 = random bots only fill a queue a real player already joined; > 0 = bots start battlegrounds
+    // on their own (no real player needed).
+    RandomBotAutoJoinBG = sConfigMgr->GetIntDefault("Playerbots.RandomBotAutoJoinBG", 0);
+    AllowBattlegroundCommands = sConfigMgr->GetBoolDefault("Playerbots.AllowBattlegroundCommands", false);
+
     SummonAtInnkeepersEnabled = sConfigMgr->GetBoolDefault("Playerbots.SummonAtInnkeepersEnabled", true);
     RandomBotMinLevel = sConfigMgr->GetIntDefault("Playerbots.RandomBotMinLevel", 1);
     RandomBotMaxLevel = sConfigMgr->GetIntDefault("Playerbots.RandomBotMaxLevel", 80);

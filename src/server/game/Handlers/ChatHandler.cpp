@@ -740,7 +740,9 @@ void WorldSession::HandleChatMessageAFKOpcode(WorldPackets::Chat::ChatMessageAFK
 {
     Player* sender = GetPlayer();
 
-    if (sender->IsInCombat())
+    // Classic 1.60: /afk must work mid-fight inside a battleground - that is how a player leaves a match
+    // he no longer wants to play. The combat guard only applies outside of one.
+    if (sender->IsInCombat() && !sender->InBattleground())
         return;
 
     if (chatMessageAFK.Text.length() > 511)

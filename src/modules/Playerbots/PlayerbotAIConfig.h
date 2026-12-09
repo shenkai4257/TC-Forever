@@ -256,6 +256,10 @@ public:
 
     uint32 GuildRepliesRate;
 
+    bool RandomBotJoinBG;
+    uint32 RandomBotAutoJoinBG;
+    bool AllowBattlegroundCommands;
+
     uint32 RandomBotTeleLowerLevel, RandomBotTeleHigherLevel;
     std::map<uint32, std::pair<uint32, uint32>> ZoneBrackets;
     bool SummonAtInnkeepersEnabled;

@@ -486,15 +486,18 @@ bool TimerTrigger::IsActive()
     return false;
 }
 
-bool EnemyPlayerNear::IsActive() { return AI_VALUE(Unit*, "enemy player target"); }
-
-bool VehicleNearTrigger::IsActive()
+bool TimerBGTrigger::IsActive()
 {
-    GuidVector npcs = AI_VALUE(GuidVector, "nearest vehicles");
-    return npcs.size();
-}
+    time_t now = time(nullptr);
 
-bool InVehicleTrigger::IsActive() { return botAI->IsInVehicle(); }
+    if (now - lastCheck >= 60)
+    {
+        lastCheck = now;
+        return true;
+    }
+
+    return false;
+}
 
 bool HasNoAuraTrigger::IsActive() { return !botAI->HasAura(getName(), GetTarget()); }
 

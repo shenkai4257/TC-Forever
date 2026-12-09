@@ -992,6 +992,20 @@ void BattlegroundQueue::BattlegroundQueueUpdate(uint32 /*diff*/, BattlegroundBra
         }
     }
 
+    {
+        static time_t lastQueueDiag = 0;
+        time_t const now = time(nullptr);
+        if (now - lastQueueDiag >= 5)
+        {
+            lastQueueDiag = now;
+            TC_LOG_ERROR("bg.battleground", "BG queue diag: bml {} bracket {} normalA {} normalH {} min {} max {}",
+                         m_queueId.BattlemasterListId, uint32(bracket_id),
+                         m_QueuedGroups[bracket_id][BG_QUEUE_NORMAL_ALLIANCE].size(),
+                         m_QueuedGroups[bracket_id][BG_QUEUE_NORMAL_HORDE].size(),
+                         MinPlayersPerTeam, MaxPlayersPerTeam);
+        }
+    }
+
     // now check if there are in queues enough players to start new game of (normal battleground, or non-rated arena)
     if (!m_queueId.Rated)
     {

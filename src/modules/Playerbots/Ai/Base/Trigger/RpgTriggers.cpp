@@ -212,6 +212,28 @@ bool RpgHomeBindTrigger::IsActive()
     return true;
 }
 
+bool RpgQueueBGTrigger::IsActive()
+{
+    // skip bots not in continents
+    if (!WorldPosition(bot).isOverworld())  // bg, raid, dungeon
+        return false;
+
+    GuidPosition guidP(getGuidP());
+
+    if (!guidP.IsCreature())
+        return false;
+
+    // if bot is not leader disallow tag bg
+    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetGUID()))
+        return false;
+
+    // "rpg bg type" was never registered: the battleground the bot queued for is "bg type" (packed queue id, 0 = none)
+    if (!AI_VALUE(uint32, "bg type"))
+        return false;
+
+    return true;
+}
+
 bool RpgBuyPetitionTrigger::IsActive()
 {
     GuidPosition guidP(getGuidP());

@@ -12,6 +12,10 @@
 #include "FollowActions.h"
 #include "GridDefines.h"
 #include "GuildTaskMgr.h"
+#include "BattlegroundMgr.h"
+#include <array>
+#include <map>
+#include <set>
 #include "Map.h"
 #include "MapManager.h"
 #include "ObjectAccessor.h"
@@ -61,6 +65,7 @@ public:
             {"inspect", HandleInspectCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"gtask", HandleGuildTaskCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"pmon", HandlePerfMonCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
+            {"bgstate", HandleBgStateCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"spawnimport", HandleSpawnImportCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"rndbot", HandleRandomPlayerbotCommand, rbac::RBAC_ROLE_GAMEMASTER, Console::Yes},
             {"account", playerbotsAccountCommandTable},
@@ -345,6 +350,59 @@ public:
     static bool HandleRandomPlayerbotCommand(ChatHandler* handler, char const* args)
     {
         return RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(handler, args);
+    }
+
+    // .playerbots bgstate - live battleground view for SOAP/external tooling: one line per running
+    // instance (phase, match clock, score, players per side) and one per level bracket with a queue.
+    static bool HandleBgStateCommand(ChatHandler* handler, char const* /*args*/)
+    {
+        BattlegroundQueueTypeId const wsQueueId =
+            BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_WS, BattlegroundQueueIdType::Battleground, false, 0);
+
+        BattlegroundTemplate const* wsTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BATTLEGROUND_WS);
+        uint32 const wsMapId = (wsTemplate && !wsTemplate->MapIDs.empty()) ? uint32(wsTemplate->MapIDs.front()) : 489;
+
+        std::set<uint32> seenInstances;
+        std::map<uint32, std::array<uint32, 2>> queued;
+
+        auto visit = [&](Player* player)
+        {
+            if (!player || !player->IsInWorld())
+                return;
+
+            if (Battleground* bg = player->GetBattleground())
+            {
+                if (seenInstances.insert(bg->GetInstanceID()).second)
+                    handler->SendSysMessage(Trinity::StringFormat(
+                        "bg instance={} map={} bracket={} status={} elapsedMs={} remainingMs={} scoreA={} scoreH={} playersA={} playersH={}",
+                        bg->GetInstanceID(), bg->GetMapId(), uint32(bg->GetBracketId()), uint32(bg->GetStatus()),
+                        bg->GetElapsedTime(), bg->GetRemainingTime(), bg->GetTeamScore(TEAM_ALLIANCE), bg->GetTeamScore(TEAM_HORDE),
+                        bg->GetPlayersCountByTeam(ALLIANCE), bg->GetPlayersCountByTeam(HORDE)));
+            }
+            else if (player->InBattlegroundQueueForBattlegroundQueueType(wsQueueId))
+            {
+                PVPDifficultyEntry const* diff = DB2Manager::GetBattlegroundBracketByLevel(wsMapId, player->GetLevel());
+                if (diff)
+                    ++queued[uint32(diff->GetBracketId())][player->GetTeamId() == TEAM_ALLIANCE ? 0 : 1];
+            }
+        };
+
+        // random bots and real players live in different containers
+        for (auto const& [guid, bot] : sRandomPlayerbotMgr.GetAllBots())
+        {
+            (void)guid;
+            visit(bot);
+        }
+        for (Player* player : sRandomPlayerbotMgr.GetPlayers())
+            visit(player);
+
+        for (auto const& [bracket, counts] : queued)
+            handler->SendSysMessage(Trinity::StringFormat("bg queue bracket={} queuedA={} queuedH={}", bracket, counts[0],
+                                                         counts[1]));
+
+        if (seenInstances.empty() && queued.empty())
+            handler->SendSysMessage("bg state: no battleground running and no queue");
+        return true;
     }
 
     static bool HandleGuildTaskCommand(ChatHandler* handler, char const* args)
