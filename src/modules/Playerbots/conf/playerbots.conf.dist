@@ -1612,8 +1612,9 @@ Playerbots.AllowBattlegroundCommands = 0
 # 0 = random bots only fill a queue a real player already joined.
 # > 0 = bots queue and start battlegrounds with nobody online (useful for testing bot tactics).
 # The bracket/count keys below are not implemented yet: bots queue for their own level bracket.
-# Default: 0
-Playerbots.RandomBotAutoJoinBG = 0
+# For Warsong Gulch the number of simultaneous matches is Playerbot.Bg.Wsg.Instances further down.
+# Default: 1 (bots play among themselves); set 0 to only fill a real player's queue
+Playerbots.RandomBotAutoJoinBG = 1
 
 # Required Configuration for RandomBotAutoJoinBG
 #
@@ -1646,6 +1647,25 @@ Playerbots.RandomBotAutoJoinBGABCount = 1
 Playerbots.RandomBotAutoJoinBGAVCount = 0
 Playerbots.RandomBotAutoJoinBGEYCount = 1
 Playerbots.RandomBotAutoJoinBGICCount = 0
+
+# Warsong Gulch bot matches. These are read by the core (BattlegroundMgr / Battleground / the map 489
+# script), not by the module, but they live here so one conf file carries the whole setup.
+#
+# Per-team population a WSG match starts with. The classic client table reports 40 for the template,
+# which as a per-team target left one side with 40 queued bots and the other with 8; 10 is a full
+# classic match. Clamped to the template maximum.
+Playerbot.Bg.Wsg.MinPlayersPerTeam = 10
+# How many WSG instances per level bracket bots may run at the same time on their own
+# (0 = bots only fill a real player's queue, same as RandomBotAutoJoinBG = 0).
+Playerbot.Bg.Wsg.Instances = 1
+# Classic 1.12 has no WSG time limit, so a bot match would run until three captures. End it at this
+# minute by score (tie = draw). The clock includes the 2 minute preparation phase.
+Playerbot.Bg.Wsg.MaxMinutes = 17
+# A team below this count starts the premature-finish countdown. Kept below MinPlayersPerTeam so one
+# bot leaving does not end a full 10v10.
+Playerbot.Bg.PrematureMinPlayers = 5
+# Alterac Valley: raise the start minimum per side (0 = use the client table value).
+#Playerbot.Bg.Av.MinPlayersPerTeam = 0
 
 # PvP Restricted Zones (bots will not initiate PvP or defend themselves if attacked)
 Playerbots.PvpProhibitedZoneIds = "2255,656,2361,2362,2363,976,35,2268,3425,392,541,1446,3828,3712,3738,3565,3539,3623,4152,3988,4658,4284,4418,4436,4275,4323,4395,3703,4298,3951"
