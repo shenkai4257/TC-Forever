@@ -47,6 +47,7 @@
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
 #include "TerrainMgr.h"
@@ -1249,7 +1250,8 @@ void Battleground::AddPlayer(Player* player, BattlegroundQueueTypeId queueId)
     }
     else
     {
-        if (GetStatus() == STATUS_WAIT_JOIN)                 // not started yet
+        // 44521 is absent from the 1.60.1 client data; skip the buff instead of logging an unknown-spell error.
+        if (GetStatus() == STATUS_WAIT_JOIN && sSpellMgr->GetSpellInfo(SPELL_PREPARATION, player->GetMap()->GetDifficultyID()))
             player->CastSpell(player, SPELL_PREPARATION, true);   // reduces all mana cost of spells.
 
         if (bp.Mercenary)

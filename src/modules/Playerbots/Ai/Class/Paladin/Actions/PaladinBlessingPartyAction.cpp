@@ -5,7 +5,47 @@
  */
 
 #include "PaladinBlessingPartyAction.h"
+#include "Group.h"
+#include "PaladinBlessingRegistry.h"
 #include "Playerbots.h"
+#include "SharedDefines.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
+#include <optional>
+
+namespace
+{
+    // Reagent consumed by every Greater Blessing.
+    constexpr uint32 SYMBOL_OF_KINGS = 21177;
+
+    std::optional<ai::blessing::BaseBlessingCategory> BlessingCategoryByName(std::string const& name)
+    {
+        if (name == "blessing of might")
+            return ai::blessing::BASE_MIGHT;
+        if (name == "blessing of wisdom")
+            return ai::blessing::BASE_WISDOM;
+        if (name == "blessing of kings")
+            return ai::blessing::BASE_KINGS;
+        return std::nullopt;
+    }
+
+    // A Greater Blessing whose SpellInfo carries no effect would spend the reagent and apply
+    // nothing (the 1.60 client data gap behind the 2026-12-02 report). The current data is
+    // complete, but keep the guard so a future data regression falls back to the normal blessing
+    // instead of silently wasting Symbols of Kings.
+    bool GreaterBlessingHasEffect(uint32 spellId)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!info)
+            return false;
+
+        for (SpellEffectInfo const& effect : info->GetEffects())
+            if (effect.Effect != SPELL_EFFECT_NONE)
+                return true;
+
+        return false;
+    }
+}
 
 Value<Unit*>* CastBlessingOnPartyAction::GetTargetValue()
 {
@@ -21,13 +61,21 @@ bool CastBlessingOnPartyAction::Execute(Event /*event*/)
     if (!target)
         return false;
 
-    // Great blessings are deliberately not cast yet. On the 1.60 data the cast is accepted by the
-    // server but the target never receives the aura (live report 2026-12-02: "it casts and nothing
-    // happens"), so trying the greater variant would retry the same failing cast every buff cycle
-    // and still leave the group unbuffed. The plain blessing works and is what a group actually
-    // needs; the greater variant is tracked as an open item (handoff.md).
-    //
-    // TODO: re-enable greater blessings (Symbol of Kings 21177 + raid group) once the server side
-    // aura application is diagnosed.
+    // In a raid upgrade the normal blessing to the Greater one: one cast covers every member of
+    // the target's class, which is the same per-paladin assignment this strategy already plans.
+    // Needs the reagent (one Symbol of Kings per cast), a known Greater rank and a live
+    // server-side effect; otherwise keep the normal blessing.
+    Player* bot = botAI->GetBot();
+    if (Group* group = bot->GetGroup(); group && group->isRaidGroup())
+    {
+        if (std::optional<ai::blessing::BaseBlessingCategory> category = BlessingCategoryByName(spell))
+        {
+            if (std::optional<uint32> greaterId = ai::blessing::HighestKnownBlessingRank(bot, *category, true);
+                greaterId && bot->HasItemCount(SYMBOL_OF_KINGS, 1) && GreaterBlessingHasEffect(*greaterId)
+                && botAI->CastSpell(*greaterId, target))
+                return true;
+        }
+    }
+
     return botAI->CastSpell(spell, target);
 }

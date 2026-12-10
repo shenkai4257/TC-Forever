@@ -748,8 +748,16 @@ TalentsApplyResult ApplyClassicTalents(Player* bot, bool force /*= false*/)
                 TC_LOG_INFO("playerbots", "[API::talents] refused {} (node {}) has parents: {}", name, node->TraitNodeID, parents.empty() ? "none" : parents);
             }
     }
-    TC_LOG_INFO("playerbots", "[API::talents] {} classic build for spec {} {}: {} ranks, per tree {} (build talents not found: {}; refused: {})",
-        bot->GetName(), spec, already ? "already in place" : "committed", CountActiveTraitRanks(bot), split, unresolved.empty() ? "none" : unresolved, refused.empty() ? "none" : refused);
+    std::string refusedText = "none";
+    if (!refused.empty())
+    {
+        if (bot->GetLevel() < 60)
+            refusedText = fmt::format("level-short at level {}: {}", bot->GetLevel(), refused);
+        else
+            refusedText = "refused: " + refused;
+    }
+    TC_LOG_INFO("playerbots", "[API::talents] {} classic build for spec {} {}: {} ranks, per tree {} (build talents not found: {}; {})",
+        bot->GetName(), spec, already ? "already in place" : "committed", CountActiveTraitRanks(bot), split, unresolved.empty() ? "none" : unresolved, refusedText);
     if (!heldRanks.empty())
         TC_LOG_INFO("playerbots", "[API::talents] {} spec {} holds: {}", bot->GetName(), spec, heldRanks);
     {

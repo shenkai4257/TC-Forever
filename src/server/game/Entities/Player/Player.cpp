@@ -30217,7 +30217,8 @@ void Player::EnablePvpRules(bool dueToCombat /*= false*/)
 {
     if (!HasPvpRulesEnabled())
     {
-        if (!HasSpell(195710)) // Honorable Medallion
+        // 208682 (and 195710) are absent from the 1.60.1 client data; only learn the medallion when this build has it.
+        if (!HasSpell(195710) && sSpellMgr->GetSpellInfo(208682, GetMap()->GetDifficultyID())) // Honorable Medallion
             CastSpell(this, 208682, true); // Learn Gladiator's Medallion
 
         CastSpell(this, SPELL_PVP_RULES_ENABLED, true);

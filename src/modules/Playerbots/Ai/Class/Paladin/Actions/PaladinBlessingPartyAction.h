@@ -13,10 +13,9 @@ class PlayerbotAI;
 
 // Blesses one group member per call, chosen by PartyMemberWithoutBlessingValue.
 //
-// A greater blessing needs Symbol of Kings (item 21177) and exists for a raid group; in a party -
-// or without the reagent - the normal blessing is what a real paladin hands out. The previous
-// implementation only ever tried the greater variant and gave up when the reagent was missing,
-// which is why no blessing was ever applied at all.
+// In a raid the action upgrades to the Greater Blessing when the bot knows the rank, carries a
+// Symbol of Kings (item 21177) and the server-side spell carries an effect; a party, a missing
+// reagent or a spell without effects keeps the normal blessing.
 class CastBlessingOnPartyAction : public BuffOnPartyAction
 {
 public:
