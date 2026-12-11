@@ -18,6 +18,7 @@
 #include "NewRpgStrategy.h"
 #include "NewRpgTriggers.h"
 #include "PullTriggers.h"
+#include "PvpCombatTriggers.h"
 #include "PvpTriggers.h"
 #include "RangeTriggers.h"
 #include "RpgTriggers.h"
@@ -95,6 +96,18 @@ public:
         creators["not dps target active"] = &TriggerContext::not_dps_target_active;
         creators["not dps aoe target active"] = &TriggerContext::not_dps_aoe_target_active;
         creators["enemy player near"] = &TriggerContext::enemy_player_near;
+        creators["pvp interrupt window"] = &TriggerContext::pvp_interrupt_window;
+        creators["pvp self incapacitated"] = &TriggerContext::pvp_self_incapacitated;
+        creators["pvp self movement impaired"] = &TriggerContext::pvp_self_movement_impaired;
+        creators["pvp self silenced"] = &TriggerContext::pvp_self_silenced;
+        creators["pvp trinket ready"] = &TriggerContext::pvp_trinket_ready;
+        creators["pvp target immune"] = &TriggerContext::pvp_target_immune;
+        creators["pvp target cc breakable"] = &TriggerContext::pvp_target_cc_breakable;
+        creators["pvp target out of combat"] = &TriggerContext::pvp_target_out_of_combat;
+        creators["pvp target stealthed"] = &TriggerContext::pvp_target_stealthed;
+        creators["pvp target in melee"] = &TriggerContext::pvp_target_in_melee;
+        creators["pvp target frozen"] = &TriggerContext::pvp_target_frozen;
+        creators["pvp target fear ward"] = &TriggerContext::pvp_target_fear_ward;
 
         creators["tank assist"] = &TriggerContext::TankAssist;
         creators["lose aggro"] = &TriggerContext::LoseAggro;
@@ -345,6 +358,24 @@ private:
     static Trigger* not_dps_target_active(PlayerbotAI* botAI) { return new NotDpsTargetActiveTrigger(botAI); }
     static Trigger* not_dps_aoe_target_active(PlayerbotAI* botAI) { return new NotDpsAoeTargetActiveTrigger(botAI); }
     static Trigger* enemy_player_near(PlayerbotAI* botAI) { return new EnemyPlayerNear(botAI); }
+    static Trigger* pvp_interrupt_window(PlayerbotAI* botAI) { return new PvpInterruptWindowTrigger(botAI); }
+    static Trigger* pvp_self_incapacitated(PlayerbotAI* botAI) { return new PvpSelfIncapacitatedTrigger(botAI); }
+    static Trigger* pvp_self_movement_impaired(PlayerbotAI* botAI)
+    {
+        return new PvpSelfMovementImpairedTrigger(botAI);
+    }
+    static Trigger* pvp_self_silenced(PlayerbotAI* botAI) { return new PvpSelfSilencedTrigger(botAI); }
+    static Trigger* pvp_trinket_ready(PlayerbotAI* botAI) { return new PvpTrinketReadyTrigger(botAI); }
+    static Trigger* pvp_target_immune(PlayerbotAI* botAI) { return new PvpTargetImmuneTrigger(botAI); }
+    static Trigger* pvp_target_cc_breakable(PlayerbotAI* botAI) { return new PvpTargetCcBreakableTrigger(botAI); }
+    static Trigger* pvp_target_out_of_combat(PlayerbotAI* botAI)
+    {
+        return new PvpTargetOutOfCombatTrigger(botAI);
+    }
+    static Trigger* pvp_target_stealthed(PlayerbotAI* botAI) { return new PvpTargetStealthedTrigger(botAI); }
+    static Trigger* pvp_target_in_melee(PlayerbotAI* botAI) { return new PvpTargetInMeleeTrigger(botAI); }
+    static Trigger* pvp_target_frozen(PlayerbotAI* botAI) { return new PvpTargetFrozenTrigger(botAI); }
+    static Trigger* pvp_target_fear_ward(PlayerbotAI* botAI) { return new PvpTargetFearWardTrigger(botAI); }
     static Trigger* wsg_escort_separated(PlayerbotAI* botAI) { return new WsgEscortSeparated(botAI); }
     static Trigger* Random(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "random", 20); }
     static Trigger* seldom(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "seldom", 300); }

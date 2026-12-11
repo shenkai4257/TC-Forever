@@ -38,6 +38,7 @@
 #include "HasAvailableLootValue.h"
 #include "HasTotemValue.h"
 #include "InvalidTargetValue.h"
+#include "PvpCombatState.h"
 #include "IsBehindValue.h"
 #include "IsFacingValue.h"
 #include "IsMovingValue.h"
@@ -149,6 +150,10 @@ public:
         creators["dps aoe target"] = &ValueContext::dps_aoe_target;
         creators["least hp target"] = &ValueContext::least_hp_target;
         creators["enemy player target"] = &ValueContext::enemy_player_target;
+        creators["pvp target state"] = &ValueContext::pvp_target_state;
+        creators["pvp self state"] = &ValueContext::pvp_self_state;
+        creators["pvp interrupt target"] = &ValueContext::pvp_interrupt_target;
+        creators["pvp dispel target"] = &ValueContext::pvp_dispel_target;
         creators["cc target"] = &ValueContext::cc_target;
         creators["current cc target"] = &ValueContext::current_cc_target;
         creators["pet target"] = &ValueContext::pet_target;
@@ -483,6 +488,10 @@ private:
     static UntypedValue* dps_aoe_target(PlayerbotAI* botAI) { return new DpsAoeTargetValue(botAI); }
     static UntypedValue* least_hp_target(PlayerbotAI* botAI) { return new LeastHpTargetValue(botAI); }
     static UntypedValue* enemy_player_target(PlayerbotAI* botAI) { return new EnemyPlayerValue(botAI); }
+    static UntypedValue* pvp_target_state(PlayerbotAI* botAI) { return new PvpTargetStateValue(botAI); }
+    static UntypedValue* pvp_self_state(PlayerbotAI* botAI) { return new PvpSelfStateValue(botAI); }
+    static UntypedValue* pvp_interrupt_target(PlayerbotAI* botAI) { return new PvpInterruptTargetValue(botAI); }
+    static UntypedValue* pvp_dispel_target(PlayerbotAI* botAI) { return new PvpDispelTargetValue(botAI); }
     static UntypedValue* cc_target(PlayerbotAI* botAI) { return new CcTargetValue(botAI); }
     static UntypedValue* current_cc_target(PlayerbotAI* botAI) { return new CurrentCcTargetValue(botAI); }
     static UntypedValue* pet_target(PlayerbotAI* botAI) { return new PetTargetValue(botAI); }
