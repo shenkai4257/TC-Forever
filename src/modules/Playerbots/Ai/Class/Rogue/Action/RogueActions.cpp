@@ -8,6 +8,7 @@
 #include "Event.h"
 #include "ObjectGuid.h"
 #include "Player.h"
+#include "SpellHistory.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
 
@@ -61,6 +62,23 @@ bool CastVanishAction::isUseful()
     // do not use with WSG flag or EYE flag
     return !bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) && !bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) &&
            !bot->HasAura(BG_EY_NETHERSTORM_FLAG_SPELL);
+}
+
+bool CastPreparationAction::isUseful()
+{
+    return isPossible();
+}
+
+bool CastPreparationAction::isPossible()
+{
+    constexpr uint32 SPELL_PREPARATION = 14185;
+    return bot->HasSpell(SPELL_PREPARATION) && !bot->GetSpellHistory()->HasCooldown(SPELL_PREPARATION);
+}
+
+bool CastPreparationAction::Execute(Event /*event*/)
+{
+    constexpr uint32 SPELL_PREPARATION = 14185;
+    return botAI->CastSpell(SPELL_PREPARATION, bot);
 }
 
 

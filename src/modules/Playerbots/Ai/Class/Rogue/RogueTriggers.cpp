@@ -8,6 +8,7 @@
 #include "SpellHistory.h"
 #include "GenericTriggers.h"
 #include "Playerbots.h"
+#include "PvpCombatState.h"
 #include "ServerFacade.h"
 
 namespace
@@ -134,4 +135,66 @@ bool OffHandWeaponNoEnchantTrigger::IsActive()
     if (!itemForSpell || itemForSpell->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
         return false;
     return true;
+}
+
+bool RoguePvpOpenerTrigger::IsActive()
+{
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    PvpSelfState self = AI_VALUE(PvpSelfState, "pvp self state");
+    return self.IsInPvPContext() && bot->HasStealthAura() && target.valid && !target.IsIncapacitated() &&
+           !target.IsBreakableCc() &&
+           !target.HasImmunity(PVP_IMMUNE_ICE_BLOCK) && !target.HasImmunity(PVP_IMMUNE_DIVINE_SHIELD) &&
+           !target.HasImmunity(PVP_IMMUNE_BOP);
+}
+
+bool RoguePvpKidneyTrigger::IsActive()
+{
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    if (!target.valid || target.IsBreakableCc() ||
+        target.HasImmunity(PVP_IMMUNE_ICE_BLOCK) || target.HasImmunity(PVP_IMMUNE_DIVINE_SHIELD) ||
+        target.HasImmunity(PVP_IMMUNE_BOP))
+        return false;
+
+    if (AI_VALUE2(uint8, "combo", "current target") < 5)
+        return false;
+
+    return target.drLevel[DIMINISHING_KIDNEY_SHOT] <= uint8(DIMINISHING_LEVEL_2);
+}
+
+bool RoguePvpBlindTrigger::IsActive()
+{
+    constexpr uint32 SPELL_BLIND = 2094;
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    if (!target.valid || !bot->HasSpell(SPELL_BLIND) || !PvpSpellReady(bot, SPELL_BLIND) ||
+        target.HasCc(MECHANIC_DISORIENTED) || target.HasImmunity(PVP_IMMUNE_ICE_BLOCK) ||
+        target.HasImmunity(PVP_IMMUNE_DIVINE_SHIELD) || target.HasImmunity(PVP_IMMUNE_BOP))
+        return false;
+
+    return target.healthPct <= 35 || AI_VALUE2(uint8, "combo", "current target") < 3;
+}
+
+bool RoguePvpPreparationTrigger::IsActive()
+{
+    constexpr uint32 SPELL_PREPARATION = 14185;
+    constexpr uint32 SPELL_VANISH = 1856;
+    constexpr uint32 SPELL_BLIND = 2094;
+    constexpr uint32 SPELL_EVASION = 5277;
+
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    if (!target.valid || !bot->HasSpell(SPELL_PREPARATION) || !PvpSpellReady(bot, SPELL_PREPARATION))
+        return false;
+
+    return !PvpSpellReady(bot, SPELL_VANISH) || !PvpSpellReady(bot, SPELL_BLIND) ||
+           !PvpSpellReady(bot, SPELL_EVASION);
+}
+
+bool RoguePvpVanishTrigger::IsActive()
+{
+    constexpr uint32 SPELL_VANISH = 1856;
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    PvpSelfState self = AI_VALUE(PvpSelfState, "pvp self state");
+    return self.IsInPvPContext() && target.valid && bot->HasSpell(SPELL_VANISH) &&
+           PvpSpellReady(bot, SPELL_VANISH) &&
+           (self.healthPct <= 35 || target.HasImmunity(PVP_IMMUNE_ICE_BLOCK) ||
+            target.HasImmunity(PVP_IMMUNE_DIVINE_SHIELD) || target.HasImmunity(PVP_IMMUNE_BOP));
 }

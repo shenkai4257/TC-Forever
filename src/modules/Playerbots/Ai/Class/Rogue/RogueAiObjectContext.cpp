@@ -8,6 +8,7 @@
 #include "AiObjectContext.h"
 #include "AssassinationRogueStrategy.h"
 #include "CombatRogueStrategy.h"
+#include "RoguePvPStrategy.h"
 #include "SubtletyRogueStrategy.h"
 #include "GenericRogueNonCombatStrategy.h"
 #include "GenericRogueStrategy.h"
@@ -32,6 +33,7 @@ public:
         creators["stealthed"] = &RogueStrategyFactoryInternal::stealthed;
         creators["stealth"] = &RogueStrategyFactoryInternal::stealth;
         creators["cc"] = &RogueStrategyFactoryInternal::cc;
+        creators["rogue pvp"] = &RogueStrategyFactoryInternal::rogue_pvp;
     }
 
 private:
@@ -42,6 +44,7 @@ private:
     static Strategy* stealthed(PlayerbotAI* botAI) { return new StealthedRogueStrategy(botAI); }
     static Strategy* stealth(PlayerbotAI* botAI) { return new StealthStrategy(botAI); }
     static Strategy* cc(PlayerbotAI* botAI) { return new RogueCcStrategy(botAI); }
+    static Strategy* rogue_pvp(PlayerbotAI* botAI) { return new RoguePvPStrategy(botAI); }
 };
 
 class RogueCombatStrategyFactoryInternal : public NamedObjectContext<Strategy>
@@ -83,6 +86,11 @@ public:
             &RogueTriggerFactoryInternal::off_hand_weapon_no_enchant;
         creators["adrenaline rush"] = &RogueTriggerFactoryInternal::adrenaline_rush;
         creators["blade flurry"] = &RogueTriggerFactoryInternal::blade_flurry;
+        creators["pvp rogue opener"] = &RogueTriggerFactoryInternal::pvp_rogue_opener;
+        creators["pvp rogue kidney"] = &RogueTriggerFactoryInternal::pvp_rogue_kidney;
+        creators["pvp rogue blind"] = &RogueTriggerFactoryInternal::pvp_rogue_blind;
+        creators["pvp rogue preparation"] = &RogueTriggerFactoryInternal::pvp_rogue_preparation;
+        creators["pvp rogue vanish"] = &RogueTriggerFactoryInternal::pvp_rogue_vanish;
     }
 
 private:
@@ -111,6 +119,11 @@ private:
     }
     static Trigger* adrenaline_rush(PlayerbotAI* botAI) { return new AdrenalineRushTrigger(botAI); }
     static Trigger* blade_flurry(PlayerbotAI* botAI) { return new BladeFlurryTrigger(botAI); }
+    static Trigger* pvp_rogue_opener(PlayerbotAI* botAI) { return new RoguePvpOpenerTrigger(botAI); }
+    static Trigger* pvp_rogue_kidney(PlayerbotAI* botAI) { return new RoguePvpKidneyTrigger(botAI); }
+    static Trigger* pvp_rogue_blind(PlayerbotAI* botAI) { return new RoguePvpBlindTrigger(botAI); }
+    static Trigger* pvp_rogue_preparation(PlayerbotAI* botAI) { return new RoguePvpPreparationTrigger(botAI); }
+    static Trigger* pvp_rogue_vanish(PlayerbotAI* botAI) { return new RoguePvpVanishTrigger(botAI); }
 };
 
 class RogueAiObjectContextInternal : public NamedObjectContext<Action>
@@ -152,6 +165,7 @@ public:
         creators["use instant poison on off hand"] =
             &RogueAiObjectContextInternal::use_instant_poison_off_hand;
         creators["cold blood"] = &RogueAiObjectContextInternal::cold_blood;
+        creators["preparation"] = &RogueAiObjectContextInternal::preparation;
     }
 
 private:
@@ -190,6 +204,7 @@ private:
     static Action* blind(PlayerbotAI* botAI) { return new CastBlindAction(botAI); }
     static Action* check_stealth(PlayerbotAI* botAI) { return new CheckStealthAction(botAI); }
     static Action* sap(PlayerbotAI* botAI) { return new CastSapAction(botAI); }
+    static Action* preparation(PlayerbotAI* botAI) { return new CastPreparationAction(botAI); }
     static Action* unstealth(PlayerbotAI* botAI) { return new UnstealthAction(botAI); }
     static Action* use_instant_poison(PlayerbotAI* botAI)
     {

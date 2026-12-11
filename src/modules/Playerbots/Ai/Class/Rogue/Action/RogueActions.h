@@ -137,4 +137,16 @@ public:
     bool isPossible() override { return true; }
 };
 
+// Preparation is a spellbook ability in 1.60 but its client enUS name is empty in the runtime
+// dump, so resolve it by id instead of the name-based CastSpellAction path.
+class CastPreparationAction : public Action
+{
+public:
+    CastPreparationAction(PlayerbotAI* botAI) : Action(botAI, "preparation") {}
+
+    bool Execute(Event event) override;
+    bool isUseful() override;
+    bool isPossible() override;
+};
+
 #endif

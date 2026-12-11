@@ -371,6 +371,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                 engine->addStrategiesNoInit("subtlety", nullptr);
             else
                 engine->addStrategiesNoInit("assassin", nullptr);
+            engine->addStrategy("rogue pvp", false);
             engine->addStrategiesNoInit("dps assist", "aoe", nullptr);
             break;
 
@@ -442,6 +443,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     // Battleground switch
     if (player->InBattleground() && player->GetBattleground())
     {
+        // Racials were only installed outside BG. Keep WotF/Stoneform/Escape Artist available
+        // inside the one PvP context where they matter most.
+        engine->addStrategy("racials", false);
+
         BattlegroundTypeId bgType = player->GetBattlegroundTypeId();
         if (bgType == BATTLEGROUND_RB)
             bgType = player->GetBattleground()->GetTypeID();
@@ -536,6 +541,12 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         default:
             nonCombatEngine->addStrategy("dps assist", false);
             break;
+    }
+
+    if (player->GetClass() == CLASS_ROGUE)
+    {
+        nonCombatEngine->addStrategy("rogue pvp", false);
+        nonCombatEngine->addStrategy("stealth", false);
     }
 
     if (!player->InBattleground())

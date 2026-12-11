@@ -120,4 +120,44 @@ public:
     OffHandWeaponNoEnchantTrigger(PlayerbotAI* botAI) : BuffTrigger(botAI, "off hand", 1) {}
     virtual bool IsActive();
 };
+
+class RoguePvpOpenerTrigger : public Trigger
+{
+public:
+    RoguePvpOpenerTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp rogue opener", 100) {}
+
+    bool IsActive() override;
+};
+
+class RoguePvpKidneyTrigger : public Trigger
+{
+public:
+    RoguePvpKidneyTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp rogue kidney", 100) {}
+
+    bool IsActive() override;
+};
+
+class RoguePvpBlindTrigger : public Trigger
+{
+public:
+    RoguePvpBlindTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp rogue blind", 250) {}
+
+    bool IsActive() override;
+};
+
+class RoguePvpPreparationTrigger : public Trigger
+{
+public:
+    RoguePvpPreparationTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp rogue preparation", 250) {}
+
+    bool IsActive() override;
+};
+
+class RoguePvpVanishTrigger : public Trigger
+{
+public:
+    RoguePvpVanishTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp rogue vanish", 250) {}
+
+    bool IsActive() override;
+};
 #endif
