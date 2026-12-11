@@ -22,8 +22,10 @@ bool IsDefensiveResourceAction(Action* action)
 bool IsCcSetupAction(Action* action)
 {
     std::string const name = action->getName();
+    // Ice Lance is the shatter payoff and is deliberately fired into a frozen target.
     return name == "sap" || name == "polymorph" || name == "blind" || name == "gouge" ||
-           name == "frost nova" || name == "fear" || name == "psychic scream" || name == "scare beast";
+           name == "frost nova" || name == "fear" || name == "psychic scream" || name == "scare beast" ||
+           name == "ice lance";
 }
 }  // namespace
 

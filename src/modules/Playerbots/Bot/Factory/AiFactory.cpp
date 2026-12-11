@@ -387,6 +387,18 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             break;
     }
 
+    switch (player->GetClass())
+    {
+        case CLASS_WARRIOR: engine->addStrategy("warrior pvp", false); break;
+        case CLASS_PALADIN: engine->addStrategy("paladin pvp", false); break;
+        case CLASS_HUNTER: engine->addStrategy("hunter pvp", false); break;
+        case CLASS_SHAMAN: engine->addStrategy("shaman pvp", false); break;
+        case CLASS_PRIEST: engine->addStrategy("priest pvp", false); break;
+        case CLASS_WARLOCK: engine->addStrategy("warlock pvp", false); break;
+        case CLASS_DRUID: engine->addStrategy("druid pvp", false); break;
+        default: break;
+    }
+
     if (PlayerbotAI::IsTank(player, true))
         engine->addStrategy("tank face", false);
 
@@ -552,6 +564,18 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
 
     if (player->GetClass() == CLASS_MAGE)
         nonCombatEngine->addStrategy("mage pvp", false);
+
+    switch (player->GetClass())
+    {
+        case CLASS_WARRIOR: nonCombatEngine->addStrategy("warrior pvp", false); break;
+        case CLASS_PALADIN: nonCombatEngine->addStrategy("paladin pvp", false); break;
+        case CLASS_HUNTER: nonCombatEngine->addStrategy("hunter pvp", false); break;
+        case CLASS_SHAMAN: nonCombatEngine->addStrategy("shaman pvp", false); break;
+        case CLASS_PRIEST: nonCombatEngine->addStrategy("priest pvp", false); break;
+        case CLASS_WARLOCK: nonCombatEngine->addStrategy("warlock pvp", false); break;
+        case CLASS_DRUID: nonCombatEngine->addStrategy("druid pvp", false); break;
+        default: break;
+    }
 
     if (!player->InBattleground())
     {

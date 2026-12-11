@@ -12,6 +12,7 @@
 #include "AttackEnemyPlayersStrategy.h"
 #include "CastTimeStrategy.h"
 #include "ChatCommandHandlerStrategy.h"
+#include "ClassPvPStrategy.h"
 #include "CombatStrategy.h"
 #include "ConserveManaStrategy.h"
 #include "CustomStrategy.h"
@@ -84,6 +85,13 @@ public:
         creators["focus"] = &StrategyContext::focus;
         creators["tell target"] = &StrategyContext::tell_target;
         creators["pvp"] = &StrategyContext::pvp;
+        creators["warrior pvp"] = &StrategyContext::warrior_pvp;
+        creators["paladin pvp"] = &StrategyContext::paladin_pvp;
+        creators["hunter pvp"] = &StrategyContext::hunter_pvp;
+        creators["shaman pvp"] = &StrategyContext::shaman_pvp;
+        creators["priest pvp"] = &StrategyContext::priest_pvp;
+        creators["warlock pvp"] = &StrategyContext::warlock_pvp;
+        creators["druid pvp"] = &StrategyContext::druid_pvp;
         creators["return"] = &StrategyContext::_return;
         creators["custom"] = &StrategyContext::custom;
         creators["reveal"] = &StrategyContext::reveal;
@@ -157,6 +165,13 @@ private:
     static Strategy* ready_check(PlayerbotAI* botAI) { return new ReadyCheckStrategy(botAI); }
     static Strategy* force_rebuff(PlayerbotAI* botAI) { return new ForceRebuffStrategy(botAI); }
     static Strategy* pvp(PlayerbotAI* botAI) { return new AttackEnemyPlayersStrategy(botAI); }
+    static Strategy* warrior_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "warrior pvp"); }
+    static Strategy* paladin_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "paladin pvp"); }
+    static Strategy* hunter_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "hunter pvp"); }
+    static Strategy* shaman_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "shaman pvp"); }
+    static Strategy* priest_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "priest pvp"); }
+    static Strategy* warlock_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "warlock pvp"); }
+    static Strategy* druid_pvp(PlayerbotAI* botAI) { return new ClassPvPStrategy(botAI, "druid pvp"); }
     static Strategy* _return(PlayerbotAI* botAI) { return new ReturnStrategy(botAI); }
     static Strategy* custom(PlayerbotAI* botAI) { return new CustomStrategy(botAI); }
     static Strategy* reveal(PlayerbotAI* botAI) { return new RevealStrategy(botAI); }

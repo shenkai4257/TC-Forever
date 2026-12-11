@@ -191,11 +191,16 @@ PvpTargetState PvpTargetStateValue::Calculate()
 
     Player* bot = botAI->GetBot();
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsAlive() || !target->IsPlayer())
+    auto usableTarget = [bot](Unit* unit)
+    {
+        return unit && unit->IsAlive() && unit->IsPlayer() && bot->IsValidAttackTarget(unit);
+    };
+
+    if (!usableTarget(target))
         target = AI_VALUE(Unit*, "enemy player target");
-    if (!target || !target->IsAlive() || !target->IsPlayer())
+    if (!usableTarget(target))
         target = AI_VALUE(Unit*, "duel target");
-    if (!target || !target->IsAlive() || !target->IsPlayer())
+    if (!usableTarget(target))
         return state;
 
     state.valid = true;
@@ -242,7 +247,7 @@ PvpSelfState PvpSelfStateValue::Calculate()
     Player* bot = botAI->GetBot();
 
     state.ccMask = PvpMechanicMask(bot);
-    state.canAct = (state.ccMask & PVP_INCAPACITATE_MASK) == 0;
+    state.canAct = bot->IsAlive() && (state.ccMask & PVP_INCAPACITATE_MASK) == 0;
     state.silenced = bot->IsSilenced(SPELL_SCHOOL_MASK_ALL);
 
     bool castInterruptible = false;
