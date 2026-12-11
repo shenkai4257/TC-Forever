@@ -606,6 +606,11 @@ void PlayerbotAI::UpdateAIGroupMaster()
         return;
     }
 
+    // Bot in BG, but master no longer part of a group: release master.
+    // Exclude alt and addclass bots as they rely on the current (real player) master.
+    if (bot->InBattleground() && sRandomPlayerbotMgr.IsRandomBot(bot) && master && !master->GetGroup())
+        SetMaster(nullptr);
+
     PlayerbotAI* masterBotAI = nullptr;
     if (master)
         masterBotAI = GET_PLAYERBOT_AI(master);
@@ -619,14 +624,22 @@ void PlayerbotAI::UpdateAIGroupMaster()
             botAI->SetMaster(newMaster);
             botAI->ResetStrategies();
 
-            botAI->ChangeStrategy("+follow", BOT_STATE_NON_COMBAT);
+            if (!bot->InBattleground())
+            {
+                botAI->ChangeStrategy("+follow", BOT_STATE_NON_COMBAT);
 
-            if (botAI->GetMaster() == botAI->GetGroupLeader())
-                botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "hello_follow", "Hello, I follow you!", {}));
+                if (botAI->GetMaster() == botAI->GetGroupLeader())
+                    botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                        "hello_follow", "Hello, I follow you!", {}));
+                else
+                    botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                        "hello", "Hello!", {}));
+            }
             else
-                botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "hello", "Hello!", {}));
+            {
+                // We're in a battleground: stay with the pack and focus on the objective.
+                botAI->ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
+            }
         }
     }
 }

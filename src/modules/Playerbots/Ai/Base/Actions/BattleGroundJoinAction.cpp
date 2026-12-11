@@ -26,6 +26,26 @@ namespace
 #include "PositionValue.h"
 #include "RandomPlayerbotFactory.h"
 
+namespace
+{
+// AC's BG status WAIT_JOIN handler: cancel the mount aura before the port request, rebuild the
+// engines, and install the queue-side BG strategy until the teleport lands and the normal
+// battleground switch can take over from GetBattleground().
+void ApplyBattlegroundJoinState(PlayerbotAI* botAI)
+{
+    Player* bot = botAI->GetBot();
+    botAI->ResetStrategies();
+    if (!bot->GetBattleground())
+        botAI->ChangeStrategy("+bg", BOT_STATE_NON_COMBAT);
+
+    botAI->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(urand(0, 9));
+    PositionMap& posMap = botAI->GetAiObjectContext()->GetValue<PositionMap&>("position")->Get();
+    PositionInfo pos = botAI->GetAiObjectContext()->GetValue<PositionMap&>("position")->Get()["bg objective"];
+    pos.Reset();
+    posMap["bg objective"] = pos;
+}
+}  // namespace
+
 bool BGJoinAction::Execute(Event /*event*/)
 {
     uint32 queueType = AI_VALUE(uint32, "bg type");
@@ -457,6 +477,10 @@ bool BGStatusAction::AcceptInvite(Player* bot)
         if (!bgQueue.GetPlayerGroupInfoData(bot->GetGUID(), &ginfo) || !ginfo.IsInvitedToBGInstanceGUID)
             continue;
 
+        WorldPacket rawCancelMount(CMSG_CANCEL_MOUNT_AURA);
+        WorldPackets::Spells::CancelMountAura cancelMount(std::move(rawCancelMount));
+        bot->GetSession()->HandleCancelMountAuraOpcode(cancelMount);
+
         WorldPacket rawPort(CMSG_BATTLEFIELD_PORT);
         WorldPackets::Battleground::BattlefieldPort port(std::move(rawPort));
         port.Ticket.RequesterGuid = bot->GetGUID();
@@ -467,6 +491,8 @@ bool BGStatusAction::AcceptInvite(Player* bot)
                     bot->GetGUID().ToString().c_str(), bot->GetTeamId() == TEAM_ALLIANCE ? "A" : "H", bot->GetLevel(),
                     bot->GetName(), queueTypeId.GetPacked());
         bot->GetSession()->HandleBattleFieldPortOpcode(port);
+        if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+            ApplyBattlegroundJoinState(botAI);
         return true;
     }
 
@@ -509,6 +535,10 @@ bool BGStatusAction::Execute(Event /*event*/)
             !info.IsInvitedToBGInstanceGUID)
             continue;
 
+        WorldPacket rawCancelMount(CMSG_CANCEL_MOUNT_AURA);
+        WorldPackets::Spells::CancelMountAura cancelMount(std::move(rawCancelMount));
+        bot->GetSession()->HandleCancelMountAuraOpcode(cancelMount);
+
         WorldPacket rawPort(CMSG_BATTLEFIELD_PORT);
         WorldPackets::Battleground::BattlefieldPort port(std::move(rawPort));
         port.Ticket.RequesterGuid = bot->GetGUID();
@@ -519,6 +549,7 @@ bool BGStatusAction::Execute(Event /*event*/)
                     bot->GetGUID().ToString().c_str(), bot->GetTeamId() == TEAM_ALLIANCE ? "A" : "H", bot->GetLevel(),
                     bot->GetName(), queueTypeId.GetPacked());
         bot->GetSession()->HandleBattleFieldPortOpcode(port);
+        ApplyBattlegroundJoinState(botAI);
         return true;
     }
 

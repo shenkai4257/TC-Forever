@@ -13,6 +13,7 @@
 #include "MovementActions.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
+#include "WsgRouteState.h"
 #include <set>
 #include <string>
 
@@ -42,8 +43,8 @@ struct BGStrategyData
 };
 
 // Warsong Gulch tactics restored from the AC module, trimmed to the classic map and with no
-// arena paths. This first pass uses direct objective movement; the route/path layer can be
-// added on top without changing the action names.
+// arena paths. WSG movement uses the AC corridor/graveyard paths; direct objective movement is
+// the fallback when no path can be resumed.
 class BGTactics : public MovementAction
 {
 public:
@@ -56,26 +57,48 @@ public:
     static uint8 GetWsgDefenderCount(Battleground* bg, TeamId teamId);
     static bool ShouldYieldWsgTactics(PlayerbotAI* /*botAI*/) { return false; }
 
-    BGTactics(PlayerbotAI* botAI, std::string const name = "bg tactics") : MovementAction(botAI, name) {}
+    BGTactics(PlayerbotAI* botAI, std::string const name = "bg tactics")
+        : MovementAction(botAI, name), _wsgState(context->GetValue<WsgRouteState>("wsg route")->RefGet())
+    {
+    }
 
     bool Execute(Event event) override;
     bool isUseful() override;
 
 protected:
+    bool ExecuteWsgRoute();
+    bool CanStartWsgRouteFallback();
     bool RefreshWsgObjective();
     bool protectFC();
     bool useBuff();
     bool atFlag();
+    bool moveToObjective();
+    bool SelectWsgPath();
     void ClearObsoleteWsgFollow() {}
-    void SuspendWsgRouteProgress() {}
-    void ClearWsgRoute() {}
+    void SuspendWsgRouteProgress();
+    void ClearWsgRoute();
+
+    WsgRouteState& _wsgState;
 
 private:
+    enum class WsgJumpResult
+    {
+        NotApplicable,
+        Blocked,
+        Moved
+    };
+
     bool moveToStart();
     bool selectObjective(bool reset = false);
-    bool moveToObjective();
     bool attackFC();
     void resetObjective();
+
+    bool MoveToWsgWaypoint();
+    void ValidateWsgRoute();
+    void CheckWsgRouteProgress();
+    void ClearWsgJump();
+    bool IsUnsafeWsgCliffApproach(float x, float y, float z) const;
+    WsgJumpResult WsJumpDown();
 
     struct Target
     {
@@ -115,18 +138,24 @@ class WsgObjectiveApproachAction : public WsgObjectiveRouteAction
 {
 public:
     WsgObjectiveApproachAction(PlayerbotAI* botAI) : WsgObjectiveRouteAction(botAI, "bg wsg approach") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
 };
 
 class WsgObjectiveCorridorAction : public WsgObjectiveRouteAction
 {
 public:
     WsgObjectiveCorridorAction(PlayerbotAI* botAI) : WsgObjectiveRouteAction(botAI, "bg wsg corridor") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
 };
 
 class WsgObjectiveDirectAction : public WsgObjectiveRouteAction
 {
 public:
     WsgObjectiveDirectAction(PlayerbotAI* botAI) : WsgObjectiveRouteAction(botAI, "bg wsg direct") {}
+    bool isUseful() override;
+    bool Execute(Event event) override;
 };
 
 class WsgSupportAttackAction : public AttackAction
