@@ -10,6 +10,7 @@
 #include "FrostMageStrategy.h"
 #include "GenericMageNonCombatStrategy.h"
 #include "MageActions.h"
+#include "MagePvPStrategy.h"
 #include "MageTriggers.h"
 #include "NamedObjectContext.h"
 #include "Playerbots.h"
@@ -28,6 +29,7 @@ public:
         creators["boost"] = &MageStrategyFactoryInternal::boost;
         creators["cc"] = &MageStrategyFactoryInternal::cc;
         creators["firestarter"] = &MageStrategyFactoryInternal::firestarter;
+        creators["mage pvp"] = &MageStrategyFactoryInternal::mage_pvp;
     }
 
 private:
@@ -39,6 +41,7 @@ private:
     static Strategy* boost(PlayerbotAI* botAI) { return new MageBoostStrategy(botAI); }
     static Strategy* cc(PlayerbotAI* botAI) { return new MageCcStrategy(botAI); }
     static Strategy* firestarter(PlayerbotAI* botAI) { return new FirestarterStrategy(botAI); }
+    static Strategy* mage_pvp(PlayerbotAI* botAI) { return new MagePvPStrategy(botAI); }
 };
 
 class MageCombatStrategyFactoryInternal : public NamedObjectContext<Strategy>
@@ -104,6 +107,10 @@ public:
         creators["no firestarter strategy"] = &MageTriggerFactoryInternal::no_firestarter_strategy;
         creators["enemy is close and no firestarter strategy"] = &MageTriggerFactoryInternal::enemy_is_close_and_no_firestarter_strategy;
         creators["enemy too close for spell and no firestarter strategy"] = &MageTriggerFactoryInternal::enemy_too_close_for_spell_and_no_firestarter_strategy;
+        creators["pvp mage polymorph"] = &MageTriggerFactoryInternal::pvp_mage_polymorph;
+        creators["pvp mage ice block"] = &MageTriggerFactoryInternal::pvp_mage_ice_block;
+        creators["pvp mage cold snap"] = &MageTriggerFactoryInternal::pvp_mage_cold_snap;
+        creators["pvp mage shield"] = &MageTriggerFactoryInternal::pvp_mage_shield;
     }
 
 private:
@@ -115,7 +122,7 @@ private:
     static Trigger* pyroblast(PlayerbotAI* botAI) { return new PyroblastTrigger(botAI); }
     static Trigger* combustion(PlayerbotAI* botAI) { return new CombustionTrigger(botAI); }
     // 1.60: cold snap only resets frost spells (no icy veins to reset) - trigger = own cooldown check.
-    static Trigger* cold_snap(PlayerbotAI* botAI) { return new SpellCooldownTrigger(botAI, "cold snap"); }
+    static Trigger* cold_snap(PlayerbotAI* botAI) { return new SpellNoCooldownTrigger(botAI, "cold snap"); }
     static Trigger* ice_barrier(PlayerbotAI* botAI) { return new IceBarrierTrigger(botAI); }
     static Trigger* arcane_intellect(PlayerbotAI* botAI) { return new ArcaneIntellectTrigger(botAI); }
     static Trigger* arcane_intellect_on_party(PlayerbotAI* botAI) { return new ArcaneIntellectOnPartyTrigger(botAI); }
@@ -136,6 +143,10 @@ private:
     static Trigger* no_firestarter_strategy(PlayerbotAI* botAI) { return new NoFirestarterStrategyTrigger(botAI); }
     static Trigger* enemy_is_close_and_no_firestarter_strategy(PlayerbotAI* botAI) { return new EnemyIsCloseAndNoFirestarterStrategyTrigger(botAI); }
     static Trigger* enemy_too_close_for_spell_and_no_firestarter_strategy(PlayerbotAI* botAI) { return new EnemyTooCloseForSpellAndNoFirestarterStrategyTrigger(botAI); }
+    static Trigger* pvp_mage_polymorph(PlayerbotAI* botAI) { return new MagePvpPolymorphTrigger(botAI); }
+    static Trigger* pvp_mage_ice_block(PlayerbotAI* botAI) { return new MagePvpIceBlockTrigger(botAI); }
+    static Trigger* pvp_mage_cold_snap(PlayerbotAI* botAI) { return new MagePvpColdSnapTrigger(botAI); }
+    static Trigger* pvp_mage_shield(PlayerbotAI* botAI) { return new MagePvpShieldTrigger(botAI); }
 };
 
 class MageAiObjectContextInternal : public NamedObjectContext<Action>

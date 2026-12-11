@@ -10,6 +10,7 @@
 #include "Player.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
+#include "PvpCombatState.h"
 #include "ServerFacade.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -139,4 +140,57 @@ bool BlizzardChannelCheckTrigger::IsActive()
     }
 
     return false;
+}
+
+bool MagePvpPolymorphTrigger::IsActive()
+{
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    if (!target.valid || target.IsIncapacitated() || target.IsBreakableCc() ||
+        target.HasCc(MECHANIC_POLYMORPH) || target.HasImmunity(PVP_IMMUNE_ICE_BLOCK) ||
+        target.HasImmunity(PVP_IMMUNE_DIVINE_SHIELD) || target.HasImmunity(PVP_IMMUNE_BOP))
+        return false;
+
+    return target.drLevel[DIMINISHING_POLYMORPH] <= uint8(DIMINISHING_LEVEL_2);
+}
+
+bool MagePvpIceBlockTrigger::IsActive()
+{
+    constexpr uint32 SPELL_ICE_BLOCK = 11958;
+    PvpSelfState self = AI_VALUE(PvpSelfState, "pvp self state");
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    if (!self.IsInPvPContext() || !self.canAct || !bot->HasSpell(SPELL_ICE_BLOCK) ||
+        !PvpSpellReady(bot, SPELL_ICE_BLOCK))
+        return false;
+
+    if (self.healthPct <= 35)
+        return true;
+
+    // Pre-empt the melee opener rather than waiting for the stun: Ice Block cannot be pressed
+    // while stunned, so it has to be committed before the rogue connects.
+    return target.valid && target.isMelee && target.distance <= 8.0f && self.healthPct <= 70;
+}
+
+bool MagePvpColdSnapTrigger::IsActive()
+{
+    constexpr uint32 SPELL_COLD_SNAP = 12472;
+    constexpr uint32 SPELL_ICE_BLOCK = 11958;
+    constexpr uint32 SPELL_ICE_BARRIER = 11426;
+    constexpr uint32 SPELL_FROST_NOVA = 122;
+
+    PvpSelfState self = AI_VALUE(PvpSelfState, "pvp self state");
+    PvpTargetState target = AI_VALUE(PvpTargetState, "pvp target state");
+    if (!self.IsInPvPContext() || !self.canAct || !target.valid || !bot->HasSpell(SPELL_COLD_SNAP) ||
+        !PvpSpellReady(bot, SPELL_COLD_SNAP))
+        return false;
+
+    return !PvpSpellReady(bot, SPELL_ICE_BLOCK) || !PvpSpellReady(bot, SPELL_ICE_BARRIER) ||
+           !PvpSpellReady(bot, SPELL_FROST_NOVA);
+}
+
+bool MagePvpShieldTrigger::IsActive()
+{
+    constexpr uint32 SPELL_ICE_BARRIER = 11426;
+    PvpSelfState self = AI_VALUE(PvpSelfState, "pvp self state");
+    return self.IsInPvPContext() && self.enemyPlayerNear && !self.hasIceBarrier &&
+           bot->HasSpell(SPELL_ICE_BARRIER) && PvpSpellReady(bot, SPELL_ICE_BARRIER);
 }

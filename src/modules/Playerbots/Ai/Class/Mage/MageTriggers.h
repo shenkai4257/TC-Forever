@@ -217,4 +217,36 @@ public:
         : TwoTriggers(botAI, "enemy too close for spell", "no firestarter strategy") {}
 };
 
+class MagePvpPolymorphTrigger : public Trigger
+{
+public:
+    MagePvpPolymorphTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp mage polymorph", 100) {}
+
+    bool IsActive() override;
+};
+
+class MagePvpIceBlockTrigger : public Trigger
+{
+public:
+    MagePvpIceBlockTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp mage ice block", 100) {}
+
+    bool IsActive() override;
+};
+
+class MagePvpColdSnapTrigger : public Trigger
+{
+public:
+    MagePvpColdSnapTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp mage cold snap", 250) {}
+
+    bool IsActive() override;
+};
+
+class MagePvpShieldTrigger : public Trigger
+{
+public:
+    MagePvpShieldTrigger(PlayerbotAI* botAI) : Trigger(botAI, "pvp mage shield", 250) {}
+
+    bool IsActive() override;
+};
+
 #endif

@@ -299,6 +299,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             }
             else // if (tab == MAGE_TAB_FROST)
                 engine->addStrategiesNoInit("frost", "bmana", nullptr);
+            engine->addStrategy("mage pvp", false);
             engine->addStrategiesNoInit("dps assist", "cure", "cc", "aoe", nullptr);
             break;
 
@@ -548,6 +549,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         nonCombatEngine->addStrategy("rogue pvp", false);
         nonCombatEngine->addStrategy("stealth", false);
     }
+
+    if (player->GetClass() == CLASS_MAGE)
+        nonCombatEngine->addStrategy("mage pvp", false);
 
     if (!player->InBattleground())
     {
