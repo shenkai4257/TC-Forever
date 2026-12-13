@@ -26,6 +26,9 @@
 #include <boost/asio/write.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/filesystem/operations.hpp>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 char const* CASC::HumanReadableCASCError(uint32 error)
@@ -169,8 +172,27 @@ Storage::Storage(HANDLE handle) : _handle(handle)
 
 bool Storage::LoadOnlineTactKeys()
 {
-    // attempt to download only once, not every storage opening
-    static Optional<std::string> const tactKeys = DownloadFile("raw.githubusercontent.com", 443, "/wowdev/TACTKeys/master/WoW.txt");
+    // attempt to download only once, not every storage opening. CASC_SKIP_ONLINE_KEYS=1
+    // skips the download on hosts where GitHub is unreachable: the build keys
+    // compiled into CascLib still work, and map/WDT/ADT files are not encrypted.
+    static Optional<std::string> const tactKeys = []() -> Optional<std::string>
+    {
+        if (char const* path = std::getenv("CASC_TACT_KEYS_FILE"); path && *path)
+        {
+            std::ifstream in(path, std::ios::binary);
+            std::string keys((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            printf("CASC_TACT_KEYS_FILE=%s: loaded %zu bytes of keys\n", path, keys.size());
+            return keys;
+        }
+
+        if (char const* skip = std::getenv("CASC_SKIP_ONLINE_KEYS"); skip && *skip == '1')
+        {
+            printf("CASC_SKIP_ONLINE_KEYS=1: not downloading the TACT key list\n");
+            return {};
+        }
+
+        return DownloadFile("raw.githubusercontent.com", 443, "/wowdev/TACTKeys/master/WoW.txt");
+    }();
 
     return tactKeys && CascImportKeysFromString(_handle, tactKeys->c_str());
 }

@@ -70,6 +70,7 @@ public:
     std::vector<std::string> ModelInstanceNames;
     bool init(uint32 map_num, uint32 originalMapId);
     bool initFromCache(uint32 map_num, uint32 originalMapId);
+    bool isEof() { return _file.isEof(); }
 };
 
 std::string_view GetPlainName(std::string_view fileName);

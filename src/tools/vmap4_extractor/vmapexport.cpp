@@ -38,6 +38,8 @@
 #include <boost/filesystem/operations.hpp>
 #include <CascLib.h>
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -73,6 +75,13 @@ struct MapEntry
 std::unordered_map<uint32, LiquidMaterialEntry> LiquidMaterials;
 std::unordered_map<uint32, LiquidTypeEntry> LiquidTypes;
 std::vector<MapEntry> map_ids;
+// Classic 1.60 fork: --map <id> restricts an extraction run to the given maps
+// (repeatable). Needed for live maps added after the last full extraction; a
+// full run takes hours. Parents are kept automatically.
+std::vector<uint32> FilterMapIds;
+// Classic 1.60 fork: --tilelist <maps/NNNN.tilelist> supplies the tile grid for
+// a map whose Map.db2 row has no WDT. 4096 chars of '0'/'1', index y*64+x.
+std::unordered_map<uint32, std::string> TileListTiles;
 boost::filesystem::path input_path;
 bool preciseVectorData = false;
 
@@ -412,6 +421,7 @@ void ParsMapFiles()
                     }
 
                     printf("Processing Map %u\n", mapEntry->Id);
+                    std::size_t found = 0, extracted = 0;
                     for (int32 x = 0; x < 64; ++x)
                     {
                         for (int32 y = 0; y < 64; ++y)
@@ -419,7 +429,13 @@ void ParsMapFiles()
                             bool success = false;
                             if (ADTFile* ADT = WDT->GetMap(x, y, true))
                             {
-                                success = ADT->init(mapEntry->Id, mapEntry->Id);
+                                if (!ADT->isEof())
+                                {
+                                    ++found;
+                                    success = ADT->init(mapEntry->Id, mapEntry->Id);
+                                    if (success)
+                                        ++extracted;
+                                }
                                 WDT->FreeADT(ADT);
                             }
 
@@ -439,7 +455,7 @@ void ParsMapFiles()
                             }
                         }
                     }
-                    printf("Processing Map %u Done\n", mapEntry->Id);
+                    printf("Processing Map %u Done (ADTs found %zu, extracted %zu)\n", mapEntry->Id, found, extracted);
                 }
             });
         }
@@ -516,7 +532,34 @@ void ReadMapTable()
         }
     }
 
-    std::erase_if(map_ids, [](MapEntry const& map) { return !map.WdtFileDataId; });
+    if (!FilterMapIds.empty())
+    {
+        std::vector<uint32> keep = FilterMapIds;
+        for (uint32 id : FilterMapIds)
+        {
+            auto itr = idToIndex.find(id);
+            if (itr == idToIndex.end())
+                continue;
+
+            int16 parentMapId = map_ids[itr->second].ParentMapID;
+            while (parentMapId >= 0)
+            {
+                keep.push_back(uint32(parentMapId));
+                auto parentItr = idToIndex.find(uint32(parentMapId));
+                if (parentItr == idToIndex.end())
+                    break;
+
+                parentMapId = map_ids[parentItr->second].ParentMapID;
+            }
+        }
+
+        std::erase_if(map_ids, [&keep](MapEntry const& map)
+        {
+            return std::ranges::find(keep, map.Id) == keep.end();
+        });
+    }
+    else
+        std::erase_if(map_ids, [](MapEntry const& map) { return !map.WdtFileDataId; });
 
     printf("Done! (" SZFMTD " maps loaded)\n", map_ids.size());
 }
@@ -637,6 +680,42 @@ bool processArgv(int argc, char ** argv, const char *versionString)
             else
                 result = false;
         }
+        else if (strcmp("--map", argv[i]) == 0)
+        {
+            if ((i + 1) < argc)
+            {
+                FilterMapIds.push_back(Trinity::StringTo<uint32>(argv[++i]).value_or(0));
+                if (!FilterMapIds.back())
+                    result = false;
+            }
+            else
+                result = false;
+        }
+        else if (strcmp("--tilelist", argv[i]) == 0)
+        {
+            if ((i + 1) < argc)
+            {
+                boost::filesystem::path tileListPath(argv[++i]);
+                uint32 const mapId = Trinity::StringTo<uint32>(tileListPath.stem().string()).value_or(0);
+
+                std::ifstream in(tileListPath, std::ios::binary);
+                in.seekg(0, std::ios::end);
+                std::streamoff const size = in.tellg();
+                in.seekg(0, std::ios::beg);
+                std::string data(size > 0 ? std::size_t(size) : 0, '\0');
+                if (size != std::streamoff(data.size()) || (!data.empty() && !in.read(data.data(), data.size())))
+                    result = false;
+                else if (!mapId || data.size() < 12 + 4096 || data.compare(0, 4, "MAPS") != 0)
+                {
+                    printf("Invalid tilelist %s\n", tileListPath.string().c_str());
+                    result = false;
+                }
+                else
+                    TileListTiles[mapId] = data.substr(12, 4096);
+            }
+            else
+                result = false;
+        }
         else if (strcmp("--listfile", argv[i]) == 0 || strcmp("-L", argv[i]) == 0)
         {
             // Road-aware mmaps Phase 2: optional FileDataID → path listfile
@@ -658,7 +737,7 @@ bool processArgv(int argc, char ** argv, const char *versionString)
     if (!result)
     {
         printf("Extract %s.\n",versionString);
-        printf("%s [-?][-s][-l][-d <path>][-p <product>]\n", argv[0]);
+        printf("%s [-?][-s][-l][-d <path>][-p <product>][--map <id>][--tilelist <maps/NNNN.tilelist>]\n", argv[0]);
         printf("   -s  : (default) small size (data size optimization), ~500MB less vmap data.\n");
         printf("   -l  : large size, ~500MB more vmap data. (might contain more details)\n");
         printf("   -d  <path>: Path to the vector data source folder.\n");

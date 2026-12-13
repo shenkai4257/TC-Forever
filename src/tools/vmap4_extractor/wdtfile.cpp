@@ -26,12 +26,14 @@
 #include "wmo.h"
 #include <algorithm>
 #include <cstdio>
+#include <unordered_map>
 
 extern std::shared_ptr<CASC::Storage> CascStorage;
+extern std::unordered_map<uint32, std::string> TileListTiles;
 
 WDTFile::WDTFile(uint32 fileDataId, std::string const& description, std::string mapName, bool cache)
-    : _file(CascStorage, fileDataId, description), _header(), _adtInfo(), _mapName(std::move(mapName)),
-    _adtCache(cache ? std::make_unique<ADTCache>() : nullptr)
+    : _file(CascStorage, fileDataId, description, fileDataId != 0), _wdtLess(fileDataId == 0), _header(), _adtInfo(),
+    _mapName(std::move(mapName)), _adtCache(cache ? std::make_unique<ADTCache>() : nullptr)
 {
 }
 
@@ -39,9 +41,6 @@ WDTFile::~WDTFile() = default;
 
 bool WDTFile::init(uint32 mapId)
 {
-    if (_file.isEof())
-        return false;
-
     char fourcc[4];
     uint32 size;
 
@@ -52,6 +51,33 @@ bool WDTFile::init(uint32 mapId)
         printf("Can't open dirfile!'%s'\n", dirname.c_str());
         return false;
     }
+
+    // No WDT row (WdtFileDataID 0): tiles are found by probing the named ADTs
+    // in GetMap; there is no MAIN/MAID table to read here.
+    if (_wdtLess)
+    {
+        auto itr = TileListTiles.find(mapId);
+        if (itr == TileListTiles.end())
+        {
+            printf("Map %u has no WDT (WdtFileDataID 0) and no --tilelist; no tiles\n", mapId);
+            return true;
+        }
+
+        std::size_t tiles = 0;
+        for (int32 y = 0; y < 64; ++y)
+            for (int32 x = 0; x < 64; ++x)
+                if (itr->second[y * 64 + x] == '1')
+                {
+                    _adtInfo.Data[y][x].Flag = 1;
+                    ++tiles;
+                }
+
+        printf("Map %u has no WDT (WdtFileDataID 0), %zu tiles from tilelist\n", mapId, tiles);
+        return true;
+    }
+
+    if (_file.isEof())
+        return false;
 
     while (!_file.isEof())
     {
@@ -126,6 +152,14 @@ bool WDTFile::init(uint32 mapId)
         _file.seek((int)nextpos);
     }
 
+    std::size_t tiles = 0;
+    for (int32 y = 0; y < 64; ++y)
+        for (int32 x = 0; x < 64; ++x)
+            if (_adtInfo.Data[y][x].Flag & 1)
+                ++tiles;
+    printf("Map %u: WDT flags 0x%x, %zu tiles%s\n", mapId, _header.Flags, tiles,
+        (_header.Flags & 0x200) ? " (MAID fileDataIDs)" : " (named ADTs)");
+
     _file.close();
     return true;
 }
@@ -145,11 +179,27 @@ ADTFile* WDTFile::GetMap(int32 x, int32 y, bool createIfMissing)
         return nullptr;
 
     ADTFile* adt;
-    std::string name = Trinity::StringFormat(R"(World\Maps\{}\{}_{}_{}_obj0.adt)", _mapName, _mapName, x, y);
-    if (_header.Flags & 0x200)
-        adt = new ADTFile(_adtFileDataIds->Data[y][x].Obj0ADT, name, _adtCache != nullptr);
+    if (_wdtLess)
+    {
+        // No MAID: the client stores these ADTs by name. Try the two layouts
+        // 1.60 has used (plain and obj0); the tile grid came from --tilelist.
+        std::string plainName = Trinity::StringFormat(R"(World\Maps\{}\{}_{}_{}.adt)", _mapName, _mapName, x, y);
+        adt = new ADTFile(plainName, _adtCache != nullptr);
+        if (adt->isEof())
+        {
+            delete adt;
+            std::string objName = Trinity::StringFormat(R"(World\Maps\{}\{}_{}_{}_obj0.adt)", _mapName, _mapName, x, y);
+            adt = new ADTFile(objName, _adtCache != nullptr);
+        }
+    }
     else
-        adt = new ADTFile(name, _adtCache != nullptr);
+    {
+        std::string name = Trinity::StringFormat(R"(World\Maps\{}\{}_{}_{}_obj0.adt)", _mapName, _mapName, x, y);
+        if (_header.Flags & 0x200)
+            adt = new ADTFile(_adtFileDataIds->Data[y][x].Obj0ADT, name, _adtCache != nullptr);
+        else
+            adt = new ADTFile(name, _adtCache != nullptr);
+    }
 
     if (_adtCache)
         _adtCache->file[x][y].reset(adt);

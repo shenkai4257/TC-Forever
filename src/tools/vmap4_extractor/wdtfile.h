@@ -77,6 +77,10 @@ public:
     void FreeADT(ADTFile* adt);
 private:
     CASCFile _file;
+    // Live maps added after the last WDT: Map.db2 has WdtFileDataID 0, but the
+    // client still ships ADTs under World\Maps\<Directory>. Probe those tiles by
+    // name instead of giving up on the map.
+    bool _wdtLess;
     WDT::MPHD _header;
     WDT::MAIN _adtInfo;
     std::unique_ptr<WDT::MAID> _adtFileDataIds;
