@@ -1250,8 +1250,8 @@ void Battleground::AddPlayer(Player* player, BattlegroundQueueTypeId queueId)
     }
     else
     {
-        // 44521 is absent from the 1.60.1 client data; skip the buff instead of logging an unknown-spell error.
-        if (GetStatus() == STATUS_WAIT_JOIN && sSpellMgr->GetSpellInfo(SPELL_PREPARATION, player->GetMap()->GetDifficultyID()))
+        // Preparation (44521) is not in the 1.60.1 client data: skip it there instead of casting an unknown spell
+        if (GetStatus() == STATUS_WAIT_JOIN && sSpellMgr->GetSpellInfo(SPELL_PREPARATION, DIFFICULTY_NONE)) // not started yet
             player->CastSpell(player, SPELL_PREPARATION, true);   // reduces all mana cost of spells.
 
         if (bp.Mercenary)

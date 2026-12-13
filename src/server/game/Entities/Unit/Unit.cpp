@@ -3392,10 +3392,8 @@ void Unit::_UpdateAutoRepeatSpell()
             return;
         }
 
-    // Classic 1.60 (vanilla): moving pauses Auto Shot and restarts its half-second wind-up; no shot
-    // leaves while the hunter moves. WoW Forever removed the cast time, so shots keep leaving on the
-    // ranged swing timer while the hunter moves (kiting).
-    if (ClassicAutoShot::WindupEnabled && classicAutoShot && isMoving())
+    // Classic 1.60: moving pauses Auto Shot and restarts its half-second wind-up; no shot leaves while the hunter moves
+    if (classicAutoShot && isMoving())
     {
         m_classicAutoShotStillSince = GameTime::GetGameTimeMS();
         return;
@@ -3404,7 +3402,7 @@ void Unit::_UpdateAutoRepeatSpell()
     // castroutine
     if (isAttackReady(RANGED_ATTACK) && m_currentSpells[CURRENT_AUTOREPEAT_SPELL]->getState() != SPELL_STATE_PREPARING)
     {
-        if (classicAutoShot && !IsClassicAutoShotWindupDone())
+        if ((classicAutoShot || autoRepeatSpellInfo->Id == ClassicAutoShot::WandShootSpellId) && !IsClassicAutoShotWindupDone(autoRepeatSpellInfo->Id))
             return;
 
         // Check if able to cast
@@ -3519,9 +3517,9 @@ void Unit::SetCurrentCastSpell(Spell* pSpell)
         }
         case CURRENT_AUTOREPEAT_SPELL:
         {
-            // Classic 1.60: Auto Shot turned on (not the next shot of a running one) starts its half-second wind-up
-            if (pSpell->GetSpellInfo()->Id == ClassicAutoShot::SpellId
-                && (!m_currentSpells[CSpellType] || m_currentSpells[CSpellType]->GetSpellInfo()->Id != ClassicAutoShot::SpellId))
+            // Classic 1.60: Auto Shot or a wand's Shoot turned on (not the next shot of a running one) starts its half-second wind-up
+            if (ClassicAutoShot::HasWindup(pSpell->GetSpellInfo()->Id)
+                && (!m_currentSpells[CSpellType] || m_currentSpells[CSpellType]->GetSpellInfo()->Id != pSpell->GetSpellInfo()->Id))
             {
                 m_classicAutoShotStillSince = GameTime::GetGameTimeMS();
                 m_classicAutoShotLastReported = SPELL_CAST_OK;
@@ -3619,17 +3617,14 @@ void Unit::FinishSpell(CurrentSpellTypes spellType, SpellCastResult result /*= S
     spell->finish(result);
 }
 
-bool Unit::IsClassicAutoShotWindupDone() const
+bool Unit::IsClassicAutoShotWindupDone(uint32 spellId) const
 {
-    if (GetTypeId() != TYPEID_PLAYER)
+    if (GetTypeId() != TYPEID_PLAYER || !ClassicAutoShot::HasWindup(spellId))
         return true;
 
-    if (!ClassicAutoShot::WindupEnabled)
-        return true;
-
-    // Auto Shot not on yet: this is the shot that turns it on, the wind-up starts with it
+    // not on yet: this is the shot that turns it on, the wind-up starts with it
     Spell const* current = m_currentSpells[CURRENT_AUTOREPEAT_SPELL];
-    if (!current || current->GetSpellInfo()->Id != ClassicAutoShot::SpellId)
+    if (!current || current->GetSpellInfo()->Id != spellId)
         return false;
 
     return ClassicAutoShot::IsWindupDone(GameTime::GetGameTimeMS(), m_classicAutoShotStillSince);
@@ -6190,6 +6185,10 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         landed.RageGained = packet.RageGained;
         landed.ContentTuning = packet.ContentTuning;
         landed.LogData.Initialize(damageInfo->Target);
+        // The swing log goes out before Unit::DealMeleeDamage takes the damage off, so the victim's health read here is the health before
+        // the swing; the client shows it, and the victim's frame went back up by one swing until the next health update (Jabartik, 12-06).
+        // Give the health after this swing, as the spell logs do (they are sent after their damage).
+        landed.LogData.Health = std::max<int64>(0, int64(damageInfo->Target->GetHealth()) - int64(damageInfo->Damage));
         landed.Write();
 
         WorldPacket const* round = landed.GetFullLogPacket();
@@ -6755,6 +6754,21 @@ Minion* Unit::GetFirstMinion() const
     return nullptr;
 }
 
+// Pet::LoadPetFromDB claims the control slot before the asynchronous map insertion.
+static Pet* FindLoadingGuardianPet(Unit const& owner)
+{
+    ObjectGuid const guid = owner.GetPetGUID();
+    if (!guid.IsPet())
+        return nullptr;
+
+    for (Unit* controlled : owner.m_Controlled)
+        if (controlled->GetGUID() == guid && controlled->GetOwnerGUID() == owner.GetGUID())
+            if (Pet* pet = controlled->ToPet(); pet && pet->IsLoading())
+                return pet;
+
+    return nullptr;
+}
+
 Guardian* Unit::GetGuardianPet() const
 {
     ObjectGuid pet_guid = GetPetGUID();
@@ -6763,6 +6777,9 @@ Guardian* Unit::GetGuardianPet() const
         if (Creature* pet = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, pet_guid))
             if (pet->HasUnitTypeMask(UNIT_MASK_GUARDIAN))
                 return (Guardian*)pet;
+
+        if (FindLoadingGuardianPet(*this))
+            return nullptr;
 
         TC_LOG_FATAL("entities.unit", "Unit::GetGuardianPet: Guardian {} not exist.", pet_guid.ToString());
         const_cast<Unit*>(this)->SetPetGUID(ObjectGuid::Empty);
@@ -6802,7 +6819,11 @@ void Unit::SetMinion(Minion *minion, bool apply)
         // Can only have one pet. If a new one is summoned, dismiss the old one.
         if (minion->IsGuardianPet())
         {
-            if (Guardian* oldPet = GetGuardianPet())
+            Guardian* oldPet = FindLoadingGuardianPet(*this);
+            if (!oldPet)
+                oldPet = GetGuardianPet();
+
+            if (oldPet)
             {
                 if (oldPet != minion && (oldPet->IsPet() || minion->IsPet() || oldPet->GetEntry() != minion->GetEntry()))
                 {
@@ -12309,8 +12330,9 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
                 if (dungeonEncounter)
                     loot->SetDungeonEncounterId(dungeonEncounter->ID);
 
-                if (uint32 lootid = creature->GetLootId())
-                    loot->FillLoot(lootid, LootTemplates_Creature, looter, !group, false, creature->GetLootMode(), ItemBonusMgr::GetContextForPlayer(creature->GetMap()->GetMapDifficulty(), looter));
+                uint32 const lootid = creature->GetLootId();
+                if (!lootid || !loot->FillLoot(lootid, LootTemplates_Creature, looter, !group, false, creature->GetLootMode(), ItemBonusMgr::GetContextForPlayer(creature->GetMap()->GetMapDifficulty(), looter)))
+                    loot->FillLooterAccessWithoutItems(looter, !group);   // money only: the looters still need their access
 
                 if (creature->GetLootMode() > 0)
                     loot->generateMoneyLoot(creature->GetCreatureDifficulty()->GoldMin, creature->GetCreatureDifficulty()->GoldMax);
@@ -12343,8 +12365,9 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
 
                     Loot* loot = new Loot(creature->GetMap(), creature->GetGUID(), LOOT_CORPSE, dungeonEncounter ? group : nullptr);
 
-                    if (uint32 lootid = creature->GetLootId())
-                        loot->FillLoot(lootid, LootTemplates_Creature, looter, dungeonEncounter != nullptr, false, creature->GetLootMode(), ItemBonusMgr::GetContextForPlayer(creature->GetMap()->GetMapDifficulty(), looter));
+                    uint32 const lootid = creature->GetLootId();
+                    if (!lootid || !loot->FillLoot(lootid, LootTemplates_Creature, looter, dungeonEncounter != nullptr, false, creature->GetLootMode(), ItemBonusMgr::GetContextForPlayer(creature->GetMap()->GetMapDifficulty(), looter)))
+                        loot->FillLooterAccessWithoutItems(looter, dungeonEncounter != nullptr);   // money only
 
                     if (creature->GetLootMode() > 0)
                         loot->generateMoneyLoot(creature->GetCreatureDifficulty()->GoldMin, creature->GetCreatureDifficulty()->GoldMax);
@@ -12369,8 +12392,9 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
                     if (dungeonEncounter)
                         loot->SetDungeonEncounterId(dungeonEncounter->ID);
 
-                    if (uint32 lootid = creature->GetLootId())
-                        loot->FillLoot(lootid, LootTemplates_Creature, tapper, true, false, creature->GetLootMode(), ItemBonusMgr::GetContextForPlayer(creature->GetMap()->GetMapDifficulty(), tapper));
+                    uint32 const lootid = creature->GetLootId();
+                    if (!lootid || !loot->FillLoot(lootid, LootTemplates_Creature, tapper, true, false, creature->GetLootMode(), ItemBonusMgr::GetContextForPlayer(creature->GetMap()->GetMapDifficulty(), tapper)))
+                        loot->FillLooterAccessWithoutItems(tapper, true);   // money only
 
                     if (creature->GetLootMode() > 0)
                         loot->generateMoneyLoot(creature->GetCreatureDifficulty()->GoldMin, creature->GetCreatureDifficulty()->GoldMax);
