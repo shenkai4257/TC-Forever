@@ -9,6 +9,7 @@
 #include "Spell.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 
 namespace
 {
@@ -160,7 +161,16 @@ bool PvpHasAnyAura(Unit* unit, std::initializer_list<uint32> spellIds)
 
 bool PvpSpellReady(Unit* unit, uint32 spellId)
 {
-    return unit && unit->GetSpellHistory() && !unit->GetSpellHistory()->HasCooldown(spellId);
+    if (!unit || !unit->GetSpellHistory())
+        return false;
+
+    // Not every spell ID we know from retail exists in the 1.60.1 client data
+    // (the PvP trinket, for example). SpellHistory::HasCooldown asserts when it
+    // is handed an unknown spell, so treat an unknown spell as not ready.
+    if (!sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+        return false;
+
+    return !unit->GetSpellHistory()->HasCooldown(spellId);
 }
 
 bool PvpIsHealerClass(uint8 classId)
