@@ -48,6 +48,8 @@ namespace Road::AdtTexture
         }
 
         // Chunks-as-written ("KNCM" for "MCNK").
+        [[maybe_unused]] constexpr uint32 kFccMVER = MakeFourCC('R', 'E', 'V', 'M');
+        [[maybe_unused]] constexpr uint32 kFccMHDR = MakeFourCC('R', 'D', 'H', 'M');
         constexpr uint32 kFccMCNK = MakeFourCC('K', 'N', 'C', 'M');
         constexpr uint32 kFccMCLY = MakeFourCC('Y', 'L', 'C', 'M');
         constexpr uint32 kFccMCAL = MakeFourCC('L', 'A', 'C', 'M');
@@ -109,6 +111,30 @@ namespace Road::AdtTexture
             return found;
         }
 
+        // Find a sub-chunk inside an MCNK at the given offset relative to
+        // the MCNK chunk start (FourCC byte 0). Returns the body pointer
+        // and size, NOT the chunk header.
+        [[maybe_unused]] bool FindMcnkSubChunk(uint8 const* mcnkStart, std::size_t mcnkBodySize,
+                              std::size_t offsetFromMcnkStart, uint32 expectFcc,
+                              uint8 const*& outBody, std::size_t& outBodySize)
+        {
+            // offsetFromMcnkStart is relative to MCNK FourCC byte.
+            if (offsetFromMcnkStart == 0)
+                return false;
+            std::size_t totalAvail = mcnkBodySize + sizeof(ChunkHeader);
+            if (offsetFromMcnkStart + sizeof(ChunkHeader) > totalAvail)
+                return false;
+            ChunkHeader const* hdr =
+                reinterpret_cast<ChunkHeader const*>(mcnkStart + offsetFromMcnkStart);
+            if (hdr->magic != expectFcc)
+                return false;
+            std::size_t bodyOffset = offsetFromMcnkStart + sizeof(ChunkHeader);
+            if (bodyOffset + hdr->size > totalAvail)
+                return false;
+            outBody = mcnkStart + bodyOffset;
+            outBodySize = hdr->size;
+            return true;
+        }
         // Linear search for an MCNK sub-chunk by FourCC, walking the MCNK
         // body as a stream of sub-chunks.
         //
