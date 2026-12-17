@@ -373,20 +373,31 @@ private:
 
 // 20271 - Judgement: unleashes the active seal's judgement on the target; the seal stays (sniff of the official beta 2026-10-06: Seal of
 // Righteousness -> 20187, Seal of the Crusader -> 21183, Seal of Righteousness keeps adding Holy damage to the swings after Judgement)
-enum ClassicPaladinJudgement
+// The paladin's landed melee swings refresh the judgement debuffs through the client's proc spells: Judgement of the Crusader 25942
+// (-> 25943), Light 25752 (-> 25753), Wisdom 25757 (-> 25758), Justice 25945 (-> 25944). All four proc on a melee swing (ProcTypeMask
+// 0x4, PROC_FLAG_DEAL_MELEE_SWING), so Holy Strike and other melee abilities do not refresh them.
+enum ClassicPaladinJudgementRefresh
 {
-    SPELL_JUDGEMENT_OF_THE_CRUSADER_REFRESH_PROC = 25942,
-    SPELL_JUDGEMENT_OF_THE_CRUSADER_REFRESH      = 25943
+    SPELL_JUDGEMENT_REFRESH_CRUSADER_PROC = 25942,
+    SPELL_JUDGEMENT_REFRESH_LIGHT_PROC    = 25752,
+    SPELL_JUDGEMENT_REFRESH_WISDOM_PROC   = 25757,
+    SPELL_JUDGEMENT_REFRESH_JUSTICE_PROC  = 25945
 };
 
-static bool IsCrusaderJudgement(uint32 spellId)
+static uint32 GetJudgementRefreshProc(uint32 judgementId)
 {
-    switch (spellId)
+    switch (judgementId)
     {
         case 21183: case 20188: case 20300: case 20301: case 20302: case 20303:
-            return true;
+            return SPELL_JUDGEMENT_REFRESH_CRUSADER_PROC;
+        case 20185: case 20344: case 20345: case 20346:
+            return SPELL_JUDGEMENT_REFRESH_LIGHT_PROC;
+        case 20186: case 20354: case 20355:
+            return SPELL_JUDGEMENT_REFRESH_WISDOM_PROC;
+        case 20184:
+            return SPELL_JUDGEMENT_REFRESH_JUSTICE_PROC;
         default:
-            return false;
+            return 0;
     }
 }
 
@@ -406,9 +417,9 @@ class classic_spell_pal_judgement : public SpellScript
                 continue;
 
             caster->CastSpell(target, judgement, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
-            // Judgement of the Crusader: the paladin's swings keep it on the target (25942 procs 25943, which casts it again)
-            if (IsCrusaderJudgement(judgement))
-                caster->CastSpell(caster, SPELL_JUDGEMENT_OF_THE_CRUSADER_REFRESH_PROC, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
+            // the paladin's melee swings keep the judgement debuff on the target (refresh proc aura -> dummy spell -> casts the debuff again)
+            if (uint32 refreshProc = GetJudgementRefreshProc(judgement))
+                caster->CastSpell(caster, refreshProc, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
             break;
         }
     }
@@ -529,9 +540,38 @@ class classic_spell_pal_judgement_intermediate : public SpellScript
     }
 };
 
-// 25943 - Judgement of the Crusader (refresh, from the 25942 swing proc): casts the paladin's Judgement of the Crusader on the target
-// again while it is on it (sniff 2026-10-06: every swing after the judgement shows 25942, 21183, 25943)
-class classic_spell_pal_judgement_of_the_crusader_refresh : public SpellScript
+// 25943, 25753, 25758, 25944 - Judgement refresh (from the 25942 / 25752 / 25757 / 25945 swing procs): casts the paladin's judgement
+// debuff on the target again while it is on it (sniff 2026-10-06: every swing after the judgement shows 25942, 21183, 25943)
+static bool IsJudgementDebuffForRefresh(uint32 refreshSpellId, uint32 auraId)
+{
+    switch (refreshSpellId)
+    {
+        case 25943:
+            switch (auraId)
+            {
+                case 21183: case 20188: case 20300: case 20301: case 20302: case 20303: return true;
+                default: return false;
+            }
+        case 25753:
+            switch (auraId)
+            {
+                case 20185: case 20344: case 20345: case 20346: return true;
+                default: return false;
+            }
+        case 25758:
+            switch (auraId)
+            {
+                case 20186: case 20354: case 20355: return true;
+                default: return false;
+            }
+        case 25944:
+            return auraId == 20184;
+        default:
+            return false;
+    }
+}
+
+class classic_spell_pal_judgement_refresh : public SpellScript
 {
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
@@ -542,7 +582,7 @@ class classic_spell_pal_judgement_of_the_crusader_refresh : public SpellScript
 
         for (auto const& [auraId, aurApp] : target->GetAppliedAuras())
         {
-            if (!IsCrusaderJudgement(auraId) || aurApp->GetBase()->GetCasterGUID() != caster->GetGUID())
+            if (!IsJudgementDebuffForRefresh(GetSpellInfo()->Id, auraId) || aurApp->GetBase()->GetCasterGUID() != caster->GetGUID())
                 continue;
 
             caster->CastSpell(target, auraId, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetTriggeringSpell(GetSpell()));
@@ -552,7 +592,7 @@ class classic_spell_pal_judgement_of_the_crusader_refresh : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(classic_spell_pal_judgement_of_the_crusader_refresh::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnEffectHitTarget += SpellEffectFn(classic_spell_pal_judgement_refresh::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -1624,12 +1664,12 @@ class classic_spell_pal_unsealed_wrath : public AuraScript
 
 // Judgement of Fury (20183 20411-20414 1311650 1311655): "Unleashing this Seal's energy causes Holy damage to an enemy and taunts the
 // target to attack you for 4 sec." Effect 1 (dummy) is the taunt, effect 2 (dummy) the extra threat.
-// The taunt is 9970901 (serverside, SPELL_AURA_MOD_TAUNT for 4 sec): matching the threat alone left a mob on its current target, because
-// the victim only changes past the 110%/130% threshold. The taunt aura fixates the mob on the paladin like Taunt and Growl, and the
-// matched threat keeps it there afterwards. Taunt immune bosses ignore it.
+// The taunt is the client's 20232 Judgement of Fury (ATTACK_ME + SPELL_AURA_MOD_TAUNT, 3 sec debuff on the target, the same Taunt
+// mechanic and icon; hotfix DurationIndex 27 = 3000 ms): it matches the threat to the highest and fixates the mob on the paladin like
+// Taunt and Growl, and the matched threat keeps it there afterwards. Taunt immune bosses ignore it.
 enum ClassicPaladinJudgementOfFury
 {
-    SPELL_PAL_JUDGEMENT_OF_FURY_TAUNT = 9970901
+    SPELL_PAL_JUDGEMENT_OF_FURY_TAUNT = 20232
 };
 
 class classic_spell_pal_judgement_of_fury : public SpellScript
@@ -1648,8 +1688,7 @@ class classic_spell_pal_judgement_of_fury : public SpellScript
 
         target->GetThreatManager().MatchUnitThreatToHighestThreat(paladin);
         paladin->CastSpell(target, SPELL_PAL_JUDGEMENT_OF_FURY_TAUNT, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
-            .SetTriggeringSpell(GetSpell())
-            .AddSpellMod(SPELLVALUE_DURATION, 4 * IN_MILLISECONDS));
+            .SetTriggeringSpell(GetSpell()));
     }
 
     // effect 2 has no implicit target, so it runs once in hit mode against the judged unit
@@ -3236,7 +3275,7 @@ void AddSC_classic_spell_scripts()
     RegisterSpellScript(classic_spell_hun_taming_rod);
     RegisterSpellScript(classic_spell_hun_tame_beast_channel);
     RegisterSpellScript(classic_spell_pal_holy_shock);
-    RegisterSpellScript(classic_spell_pal_judgement_of_the_crusader_refresh);
+    RegisterSpellScript(classic_spell_pal_judgement_refresh);
     RegisterSpellScript(classic_spell_pal_seal_of_righteousness);
     RegisterSpellScript(classic_spell_pal_judgement);
     RegisterSpellScript(classic_spell_pal_judgement_of_command);
