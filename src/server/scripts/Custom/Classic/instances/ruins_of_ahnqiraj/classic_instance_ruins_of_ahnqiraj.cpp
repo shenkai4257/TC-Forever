@@ -66,6 +66,11 @@ ClassicAQ20EncounterId const ClassicAQ20EncounterIds[] =
     { CLASSIC_AQ20_TYPE_OSSIRIAN,  723 }
 };
 
+[[maybe_unused]] bool ClassicAQ20IsBossType(uint32 type)
+{
+    return type < CLASSIC_AQ20_MAX_ENCOUNTER && type != CLASSIC_AQ20_TYPE_GENERAL_ANDOROV;
+}
+
 struct ClassicAQ20SpawnLocation
 {
     float x, y, z;

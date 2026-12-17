@@ -281,11 +281,11 @@ WorldPacket const* FeatureSystemStatusGlueScreen::Write()
     _worldPacket << int32(MostRecentTimeEventID);
     _worldPacket << uint32(EventRealmQueues);
 
-    // Deliver the game rules before the in-world UI is built: the micro menu evaluates
-    // GameRulesUtil.EJIsDisabled() once when it is created and never refreshes, so rules that
-    // only arrive with the in-world feature status still leave the Adventure Guide button
-    // visible for that session. Both arrays (DisabledGameModes / AvailableGameModeIDs) are
-    // empty, so appending the rules last keeps every fixed field at its original offset.
+    // The game rules were filled in (AuthHandler) but never written, so the client only got them with the in-world feature
+    // status. The micro menu checks its rules (Adventure Guide) once when it is built and never again, so the rules have to
+    // be there from the character screen on. DisabledGameModes, AvailableGameModeIDs and DebugTimeEvents are empty, so the
+    // rules go last and every fixed field keeps its offset.
+    // Thanks to shenkai4257 (shenkai4257/TC-Forever 73f70abd).
     for (GameRuleValuePair const& gameRuleValue : GameRules)
         _worldPacket << gameRuleValue;
 
