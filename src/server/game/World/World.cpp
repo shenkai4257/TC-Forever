@@ -1501,6 +1501,8 @@ bool World::SetInitialWorldSettings()
 
     //Load weighted graph on taxi nodes path
     TaxiPathGraph::Initialize();
+    // Measured ForeverDB trip durations used by FlightPathMovementGenerator
+    sObjectMgr->LoadTaxiFlightTimes();
     // Load IP Location Database
     sIPLocation->Load();
 
