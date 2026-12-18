@@ -356,14 +356,26 @@ public:
     // instance (phase, match clock, score, players per side) and one per level bracket with a queue.
     static bool HandleBgStateCommand(ChatHandler* handler, char const* /*args*/)
     {
-        BattlegroundQueueTypeId const wsQueueId =
-            BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_WS, BattlegroundQueueIdType::Battleground, false, 0);
-
-        BattlegroundTemplate const* wsTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BATTLEGROUND_WS);
-        uint32 const wsMapId = (wsTemplate && !wsTemplate->MapIDs.empty()) ? uint32(wsTemplate->MapIDs.front()) : 489;
+        struct BgQueueRef
+        {
+            BattlegroundTypeId type;
+            BattlegroundQueueTypeId queueId;
+            uint32 mapId;
+            char const* name;
+        };
+        std::vector<BgQueueRef> queues;
+        for (BattlegroundTypeId type : { BATTLEGROUND_WS, BATTLEGROUND_AB })
+        {
+            BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(type);
+            if (!bgTemplate || bgTemplate->MapIDs.empty())
+                continue;
+            queues.push_back({ type,
+                               BattlegroundMgr::BGQueueTypeId(uint16(bgTemplate->Id), BattlegroundQueueIdType::Battleground, false, 0),
+                               uint32(bgTemplate->MapIDs.front()), type == BATTLEGROUND_AB ? "AB" : "WSG" });
+        }
 
         std::set<uint32> seenInstances;
-        std::map<uint32, std::array<uint32, 2>> queued;
+        std::map<std::pair<uint32, uint8>, std::array<uint32, 2>> queued;
 
         auto visit = [&](Player* player)
         {
@@ -373,17 +385,36 @@ public:
             if (Battleground* bg = player->GetBattleground())
             {
                 if (seenInstances.insert(bg->GetInstanceID()).second)
-                    handler->SendSysMessage(Trinity::StringFormat(
-                        "bg instance={} map={} bracket={} status={} elapsedMs={} remainingMs={} scoreA={} scoreH={} playersA={} playersH={}",
-                        bg->GetInstanceID(), bg->GetMapId(), uint32(bg->GetBracketId()), uint32(bg->GetStatus()),
-                        bg->GetElapsedTime(), bg->GetRemainingTime(), bg->GetTeamScore(TEAM_ALLIANCE), bg->GetTeamScore(TEAM_HORDE),
-                        bg->GetPlayersCountByTeam(ALLIANCE), bg->GetPlayersCountByTeam(HORDE)));
+                {
+                    if (bg->GetTypeID() == BATTLEGROUND_AB)
+                        handler->SendSysMessage(Trinity::StringFormat(
+                            "bg instance={} type=AB map={} bracket={} status={} elapsedMs={} remainingMs={} scoreA={} scoreH={} "
+                            "playersA={} playersH={} nodes={}{}{}{}{}",
+                            bg->GetInstanceID(), bg->GetMapId(), uint32(bg->GetBracketId()), uint32(bg->GetStatus()),
+                            bg->GetElapsedTime(), bg->GetRemainingTime(), bg->GetTeamScore(TEAM_ALLIANCE),
+                            bg->GetTeamScore(TEAM_HORDE), bg->GetPlayersCountByTeam(ALLIANCE), bg->GetPlayersCountByTeam(HORDE),
+                            bg->GetArathiNodeStateForAI(0), bg->GetArathiNodeStateForAI(1), bg->GetArathiNodeStateForAI(2),
+                            bg->GetArathiNodeStateForAI(3), bg->GetArathiNodeStateForAI(4)));
+                    else
+                        handler->SendSysMessage(Trinity::StringFormat(
+                            "bg instance={} type=WSG map={} bracket={} status={} elapsedMs={} remainingMs={} scoreA={} scoreH={} "
+                            "playersA={} playersH={}",
+                            bg->GetInstanceID(), bg->GetMapId(), uint32(bg->GetBracketId()), uint32(bg->GetStatus()),
+                            bg->GetElapsedTime(), bg->GetRemainingTime(), bg->GetTeamScore(TEAM_ALLIANCE),
+                            bg->GetTeamScore(TEAM_HORDE), bg->GetPlayersCountByTeam(ALLIANCE), bg->GetPlayersCountByTeam(HORDE)));
+                }
+                return;
             }
-            else if (player->InBattlegroundQueueForBattlegroundQueueType(wsQueueId))
+
+            for (BgQueueRef const& queue : queues)
             {
-                PVPDifficultyEntry const* diff = DB2Manager::GetBattlegroundBracketByLevel(wsMapId, player->GetLevel());
+                if (!player->InBattlegroundQueueForBattlegroundQueueType(queue.queueId))
+                    continue;
+                PVPDifficultyEntry const* diff = DB2Manager::GetBattlegroundBracketByLevel(queue.mapId, player->GetLevel());
                 if (diff)
-                    ++queued[uint32(diff->GetBracketId())][player->GetTeamId() == TEAM_ALLIANCE ? 0 : 1];
+                    ++queued[{ uint32(queue.queueId.GetPacked()), uint8(diff->GetBracketId()) }]
+                            [player->GetTeamId() == TEAM_ALLIANCE ? 0 : 1];
+                break;
             }
         };
 
@@ -396,9 +427,15 @@ public:
         for (Player* player : sRandomPlayerbotMgr.GetPlayers())
             visit(player);
 
-        for (auto const& [bracket, counts] : queued)
-            handler->SendSysMessage(Trinity::StringFormat("bg queue bracket={} queuedA={} queuedH={}", bracket, counts[0],
-                                                         counts[1]));
+        for (auto const& [key, counts] : queued)
+        {
+            char const* name = "?";
+            for (BgQueueRef const& queue : queues)
+                if (uint32(queue.queueId.GetPacked()) == key.first)
+                    name = queue.name;
+            handler->SendSysMessage(Trinity::StringFormat("bg queue type={} bracket={} queuedA={} queuedH={}", name,
+                                                         key.second, counts[0], counts[1]));
+        }
 
         if (seenInstances.empty() && queued.empty())
             handler->SendSysMessage("bg state: no battleground running and no queue");

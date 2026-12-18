@@ -550,6 +550,15 @@ ObjectGuid Battleground::GetFlagPickerGUIDForAI(TeamId flagTeam) const
     return ObjectGuid::Empty;
 }
 
+uint8 Battleground::GetArathiNodeStateForAI(uint8 node) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetArathiNodeStateForAI(node);
+
+    return 0;
+}
+
 WorldSafeLocsEntry const* Battleground::GetTeamStartPosition(TeamId teamId) const
 {
     ASSERT(teamId < TEAM_NEUTRAL);

@@ -72,6 +72,17 @@ uint16 BattlegroundTemplate::GetMinPlayersPerTeam() const
             return uint16(configured);
         (void)tableMin;
     }
+    // Arathi Basin: same bot-match sizing as WSG (vanilla table minimum is far below a real match).
+    else if (BattlemasterEntry->ID == BATTLEGROUND_AB)
+    {
+        static uint32 const configured = uint32(std::max(0, sConfigMgr->GetIntDefault("Playerbot.Bg.Ab.MinPlayersPerTeam", 0)));
+        int32 const tableMin = BattlemasterEntry->MinPlayers;
+        if (configured > 0 && BattlemasterEntry->MaxPlayers > 0)
+            return uint16(std::min<uint32>(configured, uint32(BattlemasterEntry->MaxPlayers)));
+        if (configured > 0)
+            return uint16(configured);
+        (void)tableMin;
+    }
     return BattlemasterEntry->MinPlayers;
 }
 

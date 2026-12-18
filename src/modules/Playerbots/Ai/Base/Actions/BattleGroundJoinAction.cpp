@@ -199,56 +199,76 @@ bool BGJoinAction::isUseful()
 
     bgList.clear();
 
-    // 1.60: restore Warsong Gulch first. The queue is addressed by the template id,
-    // not by the 3.3.5 queue enum.
-    BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BATTLEGROUND_WS);
-    if (!bgTemplate)
-        return reject("no ws template");
-
-    BattlegroundQueueTypeId queueTypeId =
-        sBattlegroundMgr->BGQueueTypeId(uint16(bgTemplate->Id), BattlegroundQueueIdType::Battleground, false, 0);
-    uint32 const mapId = uint32(bgTemplate->MapIDs.front());
-    PVPDifficultyEntry const* pvpDiff = DB2Manager::GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
-    if (!pvpDiff)
-        return reject("no bracket");
-
-    BattlegroundBracketId const bracketId = pvpDiff->GetBracketId();
-    if (!canJoinBg(queueTypeId, bracketId))
-        return reject("canJoinBg");
-
-    // RandomBotAutoJoinBG: the randombot manager owns the WSG queue (RandomPlayerbotMgr::UpdateBgAutoQueue).
+    // RandomBotAutoJoinBG: the randombot manager owns the queues (RandomPlayerbotMgr::UpdateBgAutoQueue).
     // It has to: this action only runs in the non-combat engine, a bot that is fighting never reaches it,
     // and only the manager knows how many running instances a per-team target has to account for. When both
     // paths added bots the queue ended up with 40 on one side and 8 on the other.
     if (sPlayerbotAIConfig.RandomBotAutoJoinBG)
         return false;
 
-    // With auto join off, random bots only fill a queue a real player has already joined.
-    bool realPlayerQueued = false;
-    for (Player* player : sRandomPlayerbotMgr.GetPlayers())
+    // 1.60: bots support Warsong Gulch and Arathi Basin. The queue is addressed by the template id,
+    // not by the 3.3.5 queue enum.
+    BattlegroundTypeId const bgTypes[] = { BATTLEGROUND_WS, BATTLEGROUND_AB };
+    bool foundTemplate = false;
+    bool foundBracket = false;
+    bool foundJoinable = false;
+    bool realPlayerWaiting = false;
+    for (BattlegroundTypeId bgType : bgTypes)
     {
-        if (!player || !player->IsInWorld() || !player->GetSession() || player->GetSession()->IsBot())
+        BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(bgType);
+        if (!bgTemplate || bgTemplate->MapIDs.empty())
             continue;
-        if (player->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+        foundTemplate = true;
+
+        BattlegroundQueueTypeId queueTypeId =
+            sBattlegroundMgr->BGQueueTypeId(uint16(bgTemplate->Id), BattlegroundQueueIdType::Battleground, false, 0);
+        uint32 const mapId = uint32(bgTemplate->MapIDs.front());
+        PVPDifficultyEntry const* pvpDiff = DB2Manager::GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
+        if (!pvpDiff)
+            continue;
+        foundBracket = true;
+
+        BattlegroundBracketId const bracketId = pvpDiff->GetBracketId();
+        if (!canJoinBg(queueTypeId, bracketId))
+            continue;
+        foundJoinable = true;
+
+        // With auto join off, random bots only fill a queue a real player has already joined.
+        bool realPlayerQueued = false;
+        for (Player* player : sRandomPlayerbotMgr.GetPlayers())
         {
-            realPlayerQueued = true;
-            break;
+            if (!player || !player->IsInWorld() || !player->GetSession() || player->GetSession()->IsBot())
+                continue;
+            if (player->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+            {
+                realPlayerQueued = true;
+                break;
+            }
         }
+        if (!realPlayerQueued)
+            continue;
+        realPlayerWaiting = true;
+
+        // No login delay here: a real player is waiting, and the bots logged in to fill his queue
+        // (RandomPlayerbotMgr::UpdateBgFill) have to be able to join right away. One demand model
+        // for both paths: shouldJoinBg() reads BattlegroundData (the manager's snapshot).
+        if (!shouldJoinBg(queueTypeId, bracketId))
+            continue;
+
+        bgList.push_back(uint32(queueTypeId.GetPacked()));
     }
 
-    if (!realPlayerQueued)
+    if (!foundTemplate)
+        return reject("no bg template");
+    if (!foundBracket)
+        return reject("no bracket");
+    if (!foundJoinable)
+        return reject("canJoinBg");
+    if (!realPlayerWaiting)
         return reject("no real player queued");
-
-    // No login delay here: a real player is waiting, and the bots logged in to fill his queue
-    // (RandomPlayerbotMgr::UpdateBgFill) have to be able to join right away.
-
-    // One demand model for both paths: shouldJoinBg() reads BattlegroundData (the manager's snapshot)
-    // and compares bots+players already queued or in instances with the per-team target. The old
-    // private per-bracket cap here was the second, disagreeing policy.
-    if (!shouldJoinBg(queueTypeId, bracketId))
+    if (bgList.empty())
         return reject("no demand");
 
-    bgList.push_back(uint32(queueTypeId.GetPacked()));
     return true;
 }
 

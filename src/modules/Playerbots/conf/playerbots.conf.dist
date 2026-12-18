@@ -1612,7 +1612,8 @@ Playerbots.AllowBattlegroundCommands = 0
 # 0 = random bots only fill a queue a real player already joined.
 # > 0 = bots queue and start battlegrounds with nobody online (useful for testing bot tactics).
 # The bracket/count keys below are not implemented yet: bots queue for their own level bracket.
-# For Warsong Gulch the number of simultaneous matches is Playerbot.Bg.Wsg.Instances further down.
+# For Warsong Gulch the number of simultaneous matches is Playerbot.Bg.Wsg.Instances further down;
+# for Arathi Basin it is Playerbot.Bg.Ab.Instances.
 # Default: 1 (bots play among themselves); set 0 to only fill a real player's queue
 Playerbots.RandomBotAutoJoinBG = 1
 
@@ -1661,6 +1662,15 @@ Playerbot.Bg.Wsg.Instances = 1
 # Classic 1.12 has no WSG time limit, so a bot match would run until three captures. End it at this
 # minute by score (tie = draw). The clock includes the 2 minute preparation phase.
 Playerbot.Bg.Wsg.MaxMinutes = 17
+# Arathi Basin bot matches. Read by the core (BattlegroundMgr / the map 529 script).
+# Per-team population an AB match starts with (0 = use the client table value), clamped to the
+# template maximum (15 in the classic client).
+Playerbot.Bg.Ab.MinPlayersPerTeam = 10
+# How many AB instances per level bracket bots may run at the same time on their own
+# (0 = bots only fill a real player's queue).
+Playerbot.Bg.Ab.Instances = 1
+# Vanilla AB has no time limit; end a stalled bot match at this minute by resources (tie = draw).
+Playerbot.Bg.Ab.MaxMinutes = 31
 # A team below this count starts the premature-finish countdown. Kept below MinPlayersPerTeam so one
 # bot leaving does not end a full 10v10.
 Playerbot.Bg.PrematureMinPlayers = 5

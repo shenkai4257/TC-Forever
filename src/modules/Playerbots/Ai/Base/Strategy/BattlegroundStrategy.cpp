@@ -109,7 +109,11 @@ void AlteracStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 
 void ArathiStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
+    // AB objective work: click the node banner when standing on a capturable one, then keep pushing
+    // toward the assigned node. The move trigger is in the generic strategy so attackers also keep
+    // moving in combat (defenders' isUseful() yields to the combat engine while fighting).
     triggers.push_back(new TriggerNode("bg active", { NextAction("bg check flag", ACTION_EMERGENCY)}));
+    triggers.push_back(new TriggerNode("bg active", { NextAction("bg move to objective", ACTION_HIGH + 1.0f)}));
     triggers.push_back(new TriggerNode("often", { NextAction("bg use buff", ACTION_BG)}));
     triggers.push_back(new TriggerNode("low health", { NextAction("bg use buff", ACTION_MOVE)}));
     triggers.push_back(new TriggerNode("low mana", { NextAction("bg use buff", ACTION_MOVE)}));

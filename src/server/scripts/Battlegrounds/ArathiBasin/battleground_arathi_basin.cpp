@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundPackets.h"
+#include "Config.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
@@ -29,6 +30,7 @@
 #include "Player.h"
 #include "Random.h"
 #include "ScriptMgr.h"
+#include "Timer.h"
 
 struct battleground_arathi_basin : BattlegroundScript
 {
@@ -801,6 +803,36 @@ struct battleground_classic_arathi_basin : BattlegroundScript
         if (battleground->GetStatus() != STATUS_IN_PROGRESS)
             return;
 
+        // Vanilla AB has no time limit; the resource race normally ends it. Finish stalled bot matches
+        // (e.g. no node ever captured) at Playerbot.Bg.Ab.MaxMinutes, winner by resources, tie = draw.
+        static uint32 const maxMinutes =
+            uint32(std::max(1, sConfigMgr->GetIntDefault("Playerbot.Bg.Ab.MaxMinutes", 31)));
+        if (battleground->GetElapsedTime() >= maxMinutes * MINUTE * IN_MILLISECONDS)
+        {
+            uint32 const allianceScore = battleground->GetTeamScore(TEAM_ALLIANCE);
+            uint32 const hordeScore = battleground->GetTeamScore(TEAM_HORDE);
+            TC_LOG_ERROR("bg.battleground", "AB classic: instance {} reached the {} minute limit, resources {} - {}",
+                        battleground->GetInstanceID(), maxMinutes, allianceScore, hordeScore);
+            if (allianceScore > hordeScore)
+                EndBattle(ALLIANCE);
+            else if (hordeScore > allianceScore)
+                EndBattle(HORDE);
+            else
+                EndBattle(TEAM_OTHER);
+            return;
+        }
+
+        uint32 const minute = uint32(battleground->GetElapsedTime() / (MINUTE * IN_MILLISECONDS));
+        if (minute != _lastDiagMinute)
+        {
+            _lastDiagMinute = minute;
+            TC_LOG_ERROR("bg.battleground",
+                        "AB classic diag: instance {} status {} elapsed {} ms, resources {} - {}, nodes {}{}{}{}{}",
+                        battleground->GetInstanceID(), uint32(battleground->GetStatus()), battleground->GetElapsedTime(),
+                        battleground->GetTeamScore(TEAM_ALLIANCE), battleground->GetTeamScore(TEAM_HORDE),
+                        _nodes[0], _nodes[1], _nodes[2], _nodes[3], _nodes[4]);
+        }
+
         UpdateBuffs(Milliseconds(diff));
 
         std::array<uint8, PVP_TEAMS_COUNT> occupied = { 0, 0 };
@@ -901,6 +933,24 @@ struct battleground_classic_arathi_basin : BattlegroundScript
             return HORDE;
 
         return BattlegroundScript::GetPrematureWinner();
+    }
+
+    // AI modules read the node state in the standard BG_AB_NODE_STATE_* numbering:
+    // 0 neutral, 1 Alliance occupied, 2 Horde occupied, 3 Alliance contested, 4 Horde contested.
+    uint8 GetArathiNodeStateForAI(uint8 node) const override
+    {
+        using namespace ClassicArathiBasin;
+        if (node >= NodesCount)
+            return 0;
+        switch (NodeStatus(_nodes[node]))
+        {
+            case NODE_ALLIANCE_OCCUPIED: return 1;
+            case NODE_HORDE_OCCUPIED: return 2;
+            case NODE_ALLIANCE_CONTESTED: return 3;
+            case NODE_HORDE_CONTESTED: return 4;
+            case NODE_NEUTRAL:
+            default: return 0;
+        }
     }
 
 private:
@@ -1137,6 +1187,7 @@ private:
     std::array<uint32, PVP_TEAMS_COUNT> _reputationScoreTicks = { };
     bool _isInformedNearVictory = false;
     bool _isWeekend = false;
+    uint32 _lastDiagMinute = UINT32_MAX;
     uint32 _honorTicks = ClassicArathiBasin::HonorTicksNormal;
     uint32 _reputationTicks = ClassicArathiBasin::ReputationTicksNormal;
     GuidSet _doors;

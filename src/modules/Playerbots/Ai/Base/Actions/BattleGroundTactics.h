@@ -28,6 +28,11 @@ constexpr uint8 WSG_ATTACKER_ROLES_BALANCED = 3;
 constexpr uint8 WSG_ATTACKER_ROLES_OFFENSIVE = 5;
 constexpr uint8 WSG_ATTACKER_ROLES_DEFENSIVE = 2;
 
+// Arathi Basin team plans (same numeric values as WSBotStrategy, the manager randomises both teams 0..2).
+constexpr uint8 AB_DEFENDER_ROLES_BALANCED = 3;
+constexpr uint8 AB_DEFENDER_ROLES_OFFENSIVE = 1;
+constexpr uint8 AB_DEFENDER_ROLES_DEFENSIVE = 6;
+
 enum WSBotStrategy : uint8
 {
     WS_STRATEGY_BALANCED = 0,
@@ -90,6 +95,12 @@ private:
 
     bool moveToStart();
     bool selectObjective(bool reset = false);
+    bool selectArathiObjective(bool reset);
+    bool moveToArathiObjective();
+    bool SelectAbPath();
+    bool MoveToAbWaypoint();
+    void ClearAbPath();
+    bool IsArathiDefender() const;
     bool attackFC();
     void resetObjective();
 
@@ -108,6 +119,18 @@ private:
         float z = 0.0f;
     } _target;
     bool _carryingFlag = false;
+
+    // Arathi Basin objective and path state (kept per BGTactics instance, like _target for WSG).
+    int32 _abTargetNode = -1;
+    uint8 _abTargetNodeState = 0;
+    uint32 _abInstanceId = 0;
+    float _abGoalX = 0.0f;
+    float _abGoalY = 0.0f;
+    BattleBotPath* _abPath = nullptr;
+    uint32 _abNextPoint = 0;
+    bool _abReverse = false;
+    uint32 _abPathMs = 0;
+    float _abPathDistance = 0.0f;
 };
 
 class WsgObjectiveRefreshAction : public BGTactics

@@ -406,6 +406,7 @@ class TC_GAME_API Battleground
         // Objective state published by the map's BattlegroundScript (0/Empty if unsupported).
         uint8 GetFlagStateForAI(TeamId flagTeam) const;
         ObjectGuid GetFlagPickerGUIDForAI(TeamId flagTeam) const;
+        uint8 GetArathiNodeStateForAI(uint8 node) const;
 
         // Location
         uint32 GetMapId() const;
