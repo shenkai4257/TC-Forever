@@ -1634,6 +1634,7 @@ class classic_spell_pal_unsealed_wrath : public AuraScript
         uint32 const activeSealId = active->GetId();
 
         // Other seals' stored copies go off, one replay per stack
+        bool fullStackConsumed = false;
         for (uint8 kind = 0; kind < SEAL_KIND_MAX; ++kind)
         {
             if (kind == activeKind)
@@ -1644,13 +1645,29 @@ class classic_spell_pal_unsealed_wrath : public AuraScript
             uint8 const stacks = echo->GetStackAmount();
             uint32 const sealId = StoredRank(paladin, kind);
             paladin->RemoveAura(echo);
+            if (stacks >= 3)
+                fullStackConsumed = true;
             for (uint8 i = 0; i < stacks && sealId && victim->IsAlive(); ++i)
                 Replay(paladin, victim, kind, sealId);
         }
 
+        // A consumed three-stack echo plays the same special action on live, whatever the seal.
+        // SpellVisual 196473: cast kit 288274 (AnimKit 37936 = Special1H 57 at 1.25x, SoundKit 377090).
+        if (fullStackConsumed)
+            paladin->SendPlaySpellVisual(paladin, 196473, 0, 0, 0.0f, false);
+
         // Store the active seal (stacks to 3 and refreshes on its own)
         _stored[activeKind] = activeSealId;
-        paladin->CastSpell(paladin, Info(activeKind).echo, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+        uint32 const echoId = Info(activeKind).echo;
+        uint8 oldStacks = 0;
+        if (Aura const* existing = paladin->GetAura(echoId))
+            oldStacks = existing->GetStackAmount();
+        paladin->CastSpell(paladin, echoId, CastSpellExtraArgs(TRIGGERED_FULL_MASK));
+
+        // Reaching three stacks plays the shared red burst kit (model sealofblood_impact_base at attachment 19 + sound).
+        if (Aura const* echo = paladin->GetAura(echoId))
+            if (echo->GetStackAmount() >= 3 && oldStacks < 3)
+                paladin->SendPlaySpellVisualKit(288267, 0, 0);
     }
 
     void Register() override
