@@ -858,7 +858,7 @@ void Player::HandleDrowning(uint32 time_diff)
             m_MirrorTimer[FIRE_TIMER] -= time_diff;
             if (m_MirrorTimer[FIRE_TIMER] < 0)
             {
-                m_MirrorTimer[FIRE_TIMER] += 1 * IN_MILLISECONDS;
+                m_MirrorTimer[FIRE_TIMER] += 2 * IN_MILLISECONDS;
                 // Calculate and deal damage
                 uint32 damage = getEnvironmentalDamage(DAMAGE_LAVA);
                 if (m_MirrorTimerFlags & UNDERWATER_INLAVA)
@@ -1285,9 +1285,15 @@ void Player::ToggleAFK()
     else
         SetPlayerFlag(PLAYER_FLAGS_AFK);
 
-    // afk player not allowed in battleground
-    if (!GetSession()->HasPermission(rbac::RBAC_PERM_CAN_AFK_ON_BATTLEGROUND) && isAFK() && InBattleground() && !InArena())
+    // Classic 1.60: /afk in a battleground leaves it, for everyone. The retail-era
+    // RBAC_PERM_CAN_AFK_ON_BATTLEGROUND escape hatch is not used here: on this realm the role rows grant it
+    // to no one in a predictable way (an account that has it just keeps standing in the match while the
+    // client shows "away"), and there is no way for a player to tell why.
+    if (isAFK() && InBattleground() && !InArena())
+    {
+        TC_LOG_INFO("bg.battleground", "Player {} leaves battleground {} by /afk", GetName(), GetBattleground()->GetInstanceID());
         LeaveBattleground();
+    }
 }
 
 void Player::ToggleDND()
@@ -15089,6 +15095,33 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
 
     if (!item->IsBroken())
     {
+        // A 12.x client enchant can carry both a COMBAT_SPELL effect (rolled in
+        // Player::CastItemCombatSpell, rate from spell_enchant_proc_data) and an EQUIP_SPELL proc
+        // aura that casts the same spell. Applying both makes the proc fire from two owners, and
+        // the aura has no spell_enchant_proc_data row, so it falls back to its 100% SpellAuraOptions
+        // chance - Crusader's buff then never dropped (one proc per swing). Keep the combat-spell
+        // path, which has the PPM row, and skip the duplicate proc aura.
+        auto IsDuplicateCombatProcAura = [pEnchant](uint32 auraSpellId) -> bool
+        {
+            SpellInfo const* auraInfo = sSpellMgr->GetSpellInfo(auraSpellId, DIFFICULTY_NONE);
+            if (!auraInfo)
+                return false;
+
+            for (SpellEffectInfo const& eff : auraInfo->GetEffects())
+            {
+                if (!eff.IsEffect() || eff.Effect != SPELL_EFFECT_APPLY_AURA ||
+                    eff.ApplyAuraName != SPELL_AURA_PROC_TRIGGER_SPELL || !eff.TriggerSpell)
+                    continue;
+
+                for (int s = 0; s < MAX_ITEM_ENCHANTMENT_EFFECTS; ++s)
+                    if (pEnchant->Effect[s] == ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL &&
+                        pEnchant->EffectArg[s] == eff.TriggerSpell)
+                        return true;
+            }
+
+            return false;
+        };
+
         for (int s = 0; s < MAX_ITEM_ENCHANTMENT_EFFECTS; ++s)
         {
             uint32 enchant_display_type = pEnchant->Effect[s];
@@ -15112,6 +15145,14 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                 case ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL:
                     if (enchant_spell_id)
                     {
+                        if (apply && IsDuplicateCombatProcAura(enchant_spell_id))
+                        {
+                            // Also drop an aura applied by an older build: skipping the apply alone
+                            // would leave the 100% proc running until the aura is removed.
+                            RemoveAurasDueToItemSpell(enchant_spell_id, item->GetGUID());
+                            break;
+                        }
+
                         if (apply)
                             CastSpell(this, enchant_spell_id, item);
                         else
@@ -24195,6 +24236,12 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
         return;
     }
 
+    // Snapshot health before anything in the removal can tear it down: CombatStop, area-trigger
+    // exits and the aura stripping inside the save path all potentially drop max health below
+    // current, and every such drop clamps current permanently. The snapshot is the pet's honest
+    // condition at dismissal and is what the save must preserve.
+    uint32 const healthAtRemoval = pet->GetHealth();
+
     if (!pet->IsLoading() || pet->IsInWorld())
     {
         pet->CombatStop();
@@ -24204,7 +24251,7 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
     }
 
     // only if current pet in slot
-    pet->SavePetToDB(mode);
+    pet->SavePetToDB(mode, healthAtRemoval);
 
     PetStable::PetInfo const* currentPet = m_petStable ? m_petStable->GetCurrentPet() : nullptr;
     if (!currentPet || currentPet->PetNumber != pet->GetCharmInfo()->GetPetNumber())
@@ -33122,6 +33169,11 @@ void Player::_LoadPetStable(uint32 summonedPetNumber, PreparedQueryResult result
 
                 if (m_petStable->ActivePets[slot]->Type == HUNTER_PET)
                     AddPetToUpdateFields(*m_petStable->ActivePets[slot], slot, PET_STABLE_ACTIVE);
+                // Classic 1.60 has a single active slot and it is the current pet. Without this,
+                // GetCurrentPet() stayed unset for every hunter that logged in without a live pet,
+                // so playerbots' factory summoned nothing and its tame attempts failed on the
+                // occupied slot ("Cannot create pet", Orzi/Tonuak 2026-12-01).
+                m_petStable->CurrentPetIndex = slot - PET_SAVE_FIRST_ACTIVE_SLOT;
             }
             else if (slot >= PET_SAVE_FIRST_STABLE_SLOT && slot < PET_SAVE_LAST_STABLE_SLOT)
             {

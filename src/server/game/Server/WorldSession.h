@@ -49,13 +49,6 @@ class Player;
 class Unit;
 class WorldPacket;
 class WorldSession;
-
-namespace Playerbot {
-    class BotSession;
-    namespace V2 {
-        class BotSession;
-    }
-}
 class WorldSocket;
 struct AuctionPosting;
 struct BlackMarketTemplate;
@@ -2034,10 +2027,11 @@ class TC_GAME_API WorldSession
         QueryCallbackProcessor& GetQueryProcessor() { return _queryProcessor; }
         TransactionCallback& AddTransactionCallback(TransactionCallback&& callback);
         SQLQueryHolderCallback& AddQueryHolderCallback(SQLQueryHolderCallback&& callback);
-
-    private:
+        // A headless bot session has no network update loop, so the module drives the
+        // async query/holder callbacks itself once per world tick.
         void ProcessQueryCallbacks();
 
+    private:
         QueryCallbackProcessor _queryProcessor;
 
         // Classic 1.60: SMSG_REGIONWIDE_CHARACTER_MAIL_DATA waits until the character list is shown (HandleCharEnum)
@@ -2056,8 +2050,6 @@ class TC_GAME_API WorldSession
         AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
 
     friend class World;
-    friend class Playerbot::BotSession;
-    friend class Playerbot::V2::BotSession;
     protected:
         class DosProtection
         {

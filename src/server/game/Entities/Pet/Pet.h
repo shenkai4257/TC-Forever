@@ -67,8 +67,8 @@ class TC_GAME_API Pet final : public Guardian
         // Revive Pet cast while the dead pet was not summoned: the load is async, so the revive waits for it
         void SetPendingRevive(int32 healthPct) { m_pendingRevivePct = healthPct; }
         void ReviveFromSpell(Player* owner, int32 healthPct, bool reposition);
-        void SavePetToDB(PetSaveMode mode);
-        void FillPetInfo(PetStable::PetInfo* petInfo, Optional<ReactStates> forcedReactState = {}) const;
+        void SavePetToDB(PetSaveMode mode, uint32 healthAtRemoval = 0);
+        void FillPetInfo(PetStable::PetInfo* petInfo, Optional<ReactStates> forcedReactState = {}, uint32 healthOverride = 0) const;
         void Remove(PetSaveMode mode, bool returnreagent = false);
         static void DeleteFromDB(uint32 petNumber);
 

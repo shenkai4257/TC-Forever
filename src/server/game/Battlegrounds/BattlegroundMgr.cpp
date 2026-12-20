@@ -55,8 +55,33 @@ uint16 BattlegroundTemplate::GetMinPlayersPerTeam() const
     {
         // Read once: this runs on every queue check. Changing it needs a restart.
         static uint32 const configured = uint32(std::max(0, sConfigMgr->GetIntDefault("Playerbot.Bg.Av.MinPlayersPerTeam", 0)));
-        if (configured > 0 && int32(configured) < BattlemasterEntry->MinPlayers)
+        int32 const tableMin = BattlemasterEntry->MinPlayers;
+        if (configured > 0 && tableMin > 0 && configured < uint32(tableMin))
             return uint16(configured);
+    }
+    // Warsong Gulch: the client table asks for a single player per side, so a queue pops with 1v1 and the
+    // match is a duel. Playerbot.Bg.Wsg.MinPlayersPerTeam raises (or lowers) that, clamped to the team size:
+    // bot-only matches are only worth playing at a real team size. 0 or unset = the table's value.
+    else if (BattlemasterEntry->ID == BATTLEGROUND_WS)
+    {
+        static uint32 const configured = uint32(std::max(0, sConfigMgr->GetIntDefault("Playerbot.Bg.Wsg.MinPlayersPerTeam", 0)));
+        int32 const tableMin = BattlemasterEntry->MinPlayers;
+        if (configured > 0 && BattlemasterEntry->MaxPlayers > 0)
+            return uint16(std::min<uint32>(configured, uint32(BattlemasterEntry->MaxPlayers)));
+        if (configured > 0)
+            return uint16(configured);
+        (void)tableMin;
+    }
+    // Arathi Basin: same bot-match sizing as WSG (vanilla table minimum is far below a real match).
+    else if (BattlemasterEntry->ID == BATTLEGROUND_AB)
+    {
+        static uint32 const configured = uint32(std::max(0, sConfigMgr->GetIntDefault("Playerbot.Bg.Ab.MinPlayersPerTeam", 0)));
+        int32 const tableMin = BattlemasterEntry->MinPlayers;
+        if (configured > 0 && BattlemasterEntry->MaxPlayers > 0)
+            return uint16(std::min<uint32>(configured, uint32(BattlemasterEntry->MaxPlayers)));
+        if (configured > 0)
+            return uint16(configured);
+        (void)tableMin;
     }
     return BattlemasterEntry->MinPlayers;
 }

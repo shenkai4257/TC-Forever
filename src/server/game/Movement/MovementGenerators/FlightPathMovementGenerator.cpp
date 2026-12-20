@@ -25,12 +25,44 @@
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "Spline.h"
 #include <sstream>
 
 #define FLIGHT_TRAVEL_UPDATE 100
 #define TIMEDIFF_NEXT_WP 250
 #define SKIP_SPLINE_POINT_DISTANCE_SQ (40.f * 40.f)
 #define PLAYER_FLIGHT_SPEED 32.0f
+// ForeverDB's official measurements put ordinary taxi flights at a constant ~30 yd/s
+// (the old 32 yd/s constant made every flight end ~6% early).
+#define DEFAULT_TAXI_SPEED 30.0f
+// The client rejects air splines faster than this (MoveSplineInit::Launch enforces the same cap).
+#define MAX_TAXI_SPEED 50.0f
+
+// Length of the path the spline will be built from (the unit's position plus the taxi nodes).
+static float TaxiPathLength(Movement::PointsArray const& path)
+{
+    float length = 0.0f;
+    for (size_t i = 1; i < path.size(); ++i)
+        length += (path[i] - path[i - 1]).length();
+    return length;
+}
+
+// Duration in ms the Catmull-Rom spline would take at 1 yd/s. MoveSpline's CommonInitializer
+// accumulates SegLength(i) * (1000 / velocity) as int32, so reproduce that here.
+static uint64 TaxiSplineDurationAtUnitSpeed(Movement::PointsArray const& path, float orientation)
+{
+    if (path.size() < 2)
+        return 0;
+
+    Movement::Spline<int32> spline;
+    spline.init_spline(path.data(), int32(path.size()), Movement::SplineBase::ModeCatmullrom, orientation);
+
+    uint64 duration = 1;
+    for (int32 i = spline.first(); i < spline.last(); ++i)
+        duration += uint64(spline.SegLength(i) * 1000.0f);
+
+    return duration;
+}
 
 FlightPathMovementGenerator::FlightPathMovementGenerator(Optional<float> speed,
     Scripting::v2::ActionResultSetter<MovementStopReason>&& scriptResult)
@@ -100,9 +132,36 @@ bool FlightPathMovementGenerator::DoReset(Player* owner)
     init.SetUncompressed();
     init.SetWalk(true);
     float velocity = _speed.value_or(PLAYER_FLIGHT_SPEED);
-    // Classic 1.60 Legacy perk Frequent Flier 1225490: the flight path mount flies faster (aura 388, percent)
-    if (int32 flightSpeedPct = owner->GetTotalAuraModifier(SPELL_AURA_MOD_TAXI_FLIGHT_SPEED))
-        AddPct(velocity, flightSpeedPct);
+    // ForeverDB targets: a fresh flight uses the measured trip time of its (source, destination)
+    // pair when one exists; every flight (resumed legs included) otherwise uses the official
+    // ~30 yd/s ground speed over the path actually flown. The velocity comes from the real
+    // spline length, so the client animation ends when the official one would.
+    bool measuredTarget = false;
+    if (!_speed && !owner->m_taxi.empty())
+    {
+        uint32 targetMs = 0;
+        if (currentNodeId == 0)
+        {
+            uint32 from = owner->m_taxi.GetTaxiSource();
+            uint32 to = owner->m_taxi.GetPath().back();
+            targetMs = sObjectMgr->GetTaxiFlightTimeMs(uint16(from), uint16(to));
+            measuredTarget = targetMs != 0;
+
+            if (measuredTarget)
+                TC_LOG_DEBUG("movement.flightpath", "Taxi {} -> {}: measured target {} ms", from, to, targetMs);
+        }
+        if (!targetMs)
+            targetMs = uint32(TaxiPathLength(init.Path()) / DEFAULT_TAXI_SPEED * 1000.0f + 0.5f);
+
+        if (uint64 unitDuration = TaxiSplineDurationAtUnitSpeed(init.Path(), owner->GetOrientation()))
+            if (targetMs >= 100)
+                velocity = std::min(float(unitDuration) / float(targetMs), MAX_TAXI_SPEED);
+    }
+    // Classic 1.60 Legacy perk Frequent Flier 1225490: the flight path mount flies faster (aura 388, percent).
+    // Measured targets already reflect the official realm's speed, so the perk must not shorten them further.
+    if (!measuredTarget)
+        if (int32 flightSpeedPct = owner->GetTotalAuraModifier(SPELL_AURA_MOD_TAXI_FLIGHT_SPEED))
+            AddPct(velocity, flightSpeedPct);
     init.SetVelocity(velocity);
     init.Launch();
     return true;

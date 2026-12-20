@@ -18,6 +18,7 @@
 #ifndef TRINITY_BATTLEGROUND_SCRIPT_H
 #define TRINITY_BATTLEGROUND_SCRIPT_H
 
+#include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "ZoneScript.h"
 
@@ -47,6 +48,14 @@ public:
     virtual void OnPlayerKilled([[maybe_unused]] Player* victim, [[maybe_unused]] Player* killer) { }
     virtual void OnUnitKilled([[maybe_unused]] Creature* victim, [[maybe_unused]] Unit* killer) { }
     virtual Team GetPrematureWinner();
+
+    // Optional battleground objective state for AI modules. Only scripts that implement the
+    // corresponding game override these; 0/Empty means "not exposed".
+    virtual uint8 GetFlagStateForAI([[maybe_unused]] TeamId flagTeam) const { return 0; }
+    virtual ObjectGuid GetFlagPickerGUIDForAI([[maybe_unused]] TeamId flagTeam) const { return ObjectGuid::Empty; }
+    // Classic Arathi Basin node state (node: 0 stables, 1 blacksmith, 2 farm, 3 lumber mill, 4 gold mine):
+    // 0 neutral, 1 Alliance occupied, 2 Horde occupied, 3 Alliance contested, 4 Horde contested.
+    virtual uint8 GetArathiNodeStateForAI([[maybe_unused]] uint8 node) const { return 0; }
 
     void TriggerGameEvent(uint32 gameEventId, WorldObject* source = nullptr, WorldObject* target = nullptr) override;
 

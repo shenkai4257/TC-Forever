@@ -20,6 +20,7 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundPackets.h"
+#include "Config.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -155,6 +156,18 @@ struct battleground_warsong_gulch : BattlegroundScript
     void OnUpdate(uint32 diff) override
     {
         BattlegroundScript::OnUpdate(diff);
+
+        // one line per elapsed minute, whatever the phase: tells whether the script is ticked at all and
+        // which Battleground object it reads the phase from
+        static uint32 diagTimer = 0;
+        diagTimer += diff;
+        if (diagTimer >= MINUTE * IN_MILLISECONDS)
+        {
+            diagTimer = 0;
+            TC_LOG_ERROR("bg.battleground", "WSG-DIAG instance {} status {} elapsed {} ms, score {} - {}",
+                         battleground->GetInstanceID(), uint32(battleground->GetStatus()), battleground->GetElapsedTime(),
+                         battleground->GetTeamScore(TEAM_ALLIANCE), battleground->GetTeamScore(TEAM_HORDE));
+        }
 
         if (battleground->GetStatus() == STATUS_IN_PROGRESS)
         {
@@ -529,6 +542,10 @@ struct battleground_warsong_gulch : BattlegroundScript
 
         UpdateTeamScore(teamId);
 
+        TC_LOG_INFO("bg.battleground", "Warsong Gulch: {} captured the {} flag (instance {}), score Alliance {} - Horde {}",
+                    player->GetName(), team == ALLIANCE ? "Horde" : "Alliance", battleground->GetInstanceID(),
+                    battleground->GetTeamScore(TEAM_ALLIANCE), battleground->GetTeamScore(TEAM_HORDE));
+
         // 3. chat message & sound
         if (team == ALLIANCE)
         {
@@ -771,6 +788,37 @@ struct battleground_classic_warsong_gulch : BattlegroundScript
 
         Milliseconds const elapsed(diff);
 
+        // Classic 1.12 has no WSG time limit, so a bot match would run until three captures (which bots may
+        // never get). Finish it at Playerbot.Bg.Wsg.MaxMinutes (default 17), winner by score, tie = draw.
+        static uint32 const maxMinutes =
+            uint32(std::max(1, sConfigMgr->GetIntDefault("Playerbot.Bg.Wsg.MaxMinutes", 17)));
+        if (battleground->GetElapsedTime() >= maxMinutes * MINUTE * IN_MILLISECONDS)
+        {
+            uint32 const allianceScore = battleground->GetTeamScore(TEAM_ALLIANCE);
+            uint32 const hordeScore = battleground->GetTeamScore(TEAM_HORDE);
+            TC_LOG_ERROR("bg.battleground", "WSG classic: instance {} reached the {} minute limit, {} - {}",
+                        battleground->GetInstanceID(), maxMinutes, allianceScore, hordeScore);
+            if (allianceScore > hordeScore)
+                battleground->EndBattleground(ALLIANCE);
+            else if (hordeScore > allianceScore)
+                battleground->EndBattleground(HORDE);
+            else
+                battleground->EndBattleground(TEAM_OTHER);
+            return;
+        }
+
+        // One line per elapsed minute per instance: proves the script is ticked and shows flags / score.
+        uint32 const minute = uint32(battleground->GetElapsedTime() / (MINUTE * IN_MILLISECONDS));
+        if (minute != _lastDiagMinute)
+        {
+            _lastDiagMinute = minute;
+            TC_LOG_ERROR("bg.battleground",
+                        "WSG classic diag: instance {} status {} elapsed {} ms, score {} - {}, flags {}/{}",
+                        battleground->GetInstanceID(), uint32(battleground->GetStatus()), battleground->GetElapsedTime(),
+                        battleground->GetTeamScore(TEAM_ALLIANCE), battleground->GetTeamScore(TEAM_HORDE),
+                        uint32(_flagStates[TEAM_ALLIANCE]), uint32(_flagStates[TEAM_HORDE]));
+        }
+
         // Speed / Restoration / Berserking buffs: the classic client's buff area triggers are not all in the client data (the flag
         // zones had to be added the same way), so a player who walks over a buff object is found here, as the capture is, instead of
         // through at_battleground_buffs.
@@ -868,6 +916,11 @@ struct battleground_classic_warsong_gulch : BattlegroundScript
 
         return BattlegroundScript::GetPrematureWinner();
     }
+
+    // Playerbot/AI objective state. Values match the 3.3.5 BG_WS_FLAG_STATE_* ids used by
+    // mod-playerbots: 0 on base, 1 wait respawn, 2 on player, 3 on ground.
+    uint8 GetFlagStateForAI(TeamId flagTeam) const override { return static_cast<uint8>(_flagStates[flagTeam]); }
+    ObjectGuid GetFlagPickerGUIDForAI(TeamId flagTeam) const override { return _flagKeepers[flagTeam]; }
 
 private:
     void HandleFlagClick(Player* player, GameObject* flag)
@@ -1134,6 +1187,7 @@ private:
     std::array<Milliseconds, PVP_TEAMS_COUNT> _dropTimers = { { 0ms, 0ms } };
     Milliseconds _respawnTimer = 0ms;
     Milliseconds _buffTimer = 0ms;
+    uint32 _lastDiagMinute = 0;
     GuidSet _doors;
     bool _isWeekend = false;
     uint32 _reputationCapture = 35;
@@ -1177,6 +1231,8 @@ class spell_classic_wsg_flag_carrier : public AuraScript
 
 void AddSC_battleground_warsong_gulch()
 {
+    TC_LOG_ERROR("bg.battleground", "AddSC_battleground_warsong_gulch: registering classic WSG for map {}",
+                 ClassicWarsongGulch::MapId);
     RegisterBattlegroundMapScript(battleground_warsong_gulch, 2106);
 
     // Classic 1.60

@@ -33,7 +33,11 @@ enum PetType : uint8
     MAX_PET_TYPE
 };
 
-#define MAX_ACTIVE_PETS         5
+// Classic 1.60 (Forever): a hunter keeps ONE active pet out and up to 4 in the stable. The retail
+// value (5 active pets) let playerbots' factory pile up to 5 active-slot pets per hunter, after
+// which Unit::InitTamedPet found no free slot and every new pet failed ("Cannot create pet for
+// bot Orzi/Tonuak", 2026-12-01). Saved rows in slots 1..4 no longer load and are orphans.
+#define MAX_ACTIVE_PETS         1
 #define MAX_PET_STABLES         200
 
 // stored in character_pet.slot

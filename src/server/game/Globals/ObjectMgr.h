@@ -1150,6 +1150,10 @@ class TC_GAME_API ObjectMgr
         void GetTaxiPath(uint32 source, uint32 destination, std::vector<uint32>& path, uint32& cost);
         uint32 GetTaxiMountDisplayId(uint32 id, uint32 team, bool allowed_alt_team = false);
 
+        // Measured trip duration (ForeverDB) in milliseconds; 0 when the pair has no target.
+        uint32 GetTaxiFlightTimeMs(uint16 from, uint16 to) const;
+        void LoadTaxiFlightTimes();
+
         Quest const* GetQuestTemplate(uint32 quest_id) const;
 
         QuestContainer const& GetQuestTemplates() const { return _questTemplates; }
@@ -1907,6 +1911,7 @@ class TC_GAME_API ObjectMgr
         std::unordered_map<uint32, int8> _spellClassicSummonLevelOffsetStore;
         std::unordered_map<uint32, CreatureClassicMelee> _creatureClassicMeleeStore;
         std::unordered_map<uint32, uint32> _itemClassicBlockStore;
+        std::unordered_map<uint32, uint32> _taxiFlightTimeMsStore;   // (from << 16) | to -> milliseconds
         std::map<uint32, ShopGroup> _shopGroupStore;
         std::map<uint32, ShopProduct> _shopProductStore;
         CreatureModelContainer _creatureModelStore;

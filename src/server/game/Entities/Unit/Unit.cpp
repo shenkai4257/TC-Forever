@@ -644,6 +644,14 @@ void Unit::AtEndOfEncounter(EncounterType type)
     }, true);
 }
 
+namespace Movement
+{
+    // TEST BRANCH (test-move): implemented in MoveSplineInit.cpp.
+    void UpdateBotMoveBroadcast(Unit* unit, bool force = false);
+    void StopBotMoveBroadcast(Unit* unit);
+    void SendBotSpeedUpdate(Unit* unit, OpcodeServer opcode, float speed);
+}
+
 void Unit::UpdateSplineMovement(uint32 t_diff)
 {
     if (movespline->Finalized())
@@ -661,6 +669,16 @@ void Unit::UpdateSplineMovement(uint32 t_diff)
     }
 
     UpdateSplinePosition();
+
+    // TEST BRANCH (test-move): keep observers fed with player-style move updates while the bot
+    // spline runs, and send one final update when it ends.
+    if (IsPlayer())
+    {
+        if (arrived)
+            Movement::StopBotMoveBroadcast(this);
+        else
+            Movement::UpdateBotMoveBroadcast(this);
+    }
 }
 
 void Unit::UpdateSplinePosition()
@@ -710,8 +728,18 @@ void Unit::InterruptMovementBasedAuras()
 
 void Unit::DisableSpline()
 {
+    // TEST BRANCH (test-move): an interrupted spline never reaches the arrival path, so observers
+    // would keep the bot in the moving state; tell them it stopped. On a natural arrival
+    // UpdateSplineMovement() calls us before UpdateSplinePosition(), so sending here would use the
+    // previous tick's position - that stop is sent after the position sync instead, with the real
+    // landing point.
+    bool const wasRunning = !movespline->Finalized();
+
     m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FORWARD);
     movespline->_Interrupt();
+
+    if (wasRunning && IsPlayer())
+        Movement::StopBotMoveBroadcast(this);
 }
 
 void Unit::resetAttackTimer(WeaponAttackType type)
@@ -9768,18 +9796,29 @@ void Unit::SetSpeedRate(UnitMoveType mtype, float rate)
 
     if (Player* playerMover = Unit::ToPlayer(GetUnitBeingMoved())) // unit controlled by a player.
     {
-        // Send notification to self
-        WorldPackets::Movement::MoveSetSpeed selfpacket(moveTypeToOpcode[mtype][1]);
-        selfpacket.MoverGUID = GetGUID();
-        selfpacket.SequenceIndex = m_movementCounter++;
-        selfpacket.Speed = GetSpeed(mtype);
-        playerMover->GetSession()->SendPacket(selfpacket.Write());
+        WorldSession* session = playerMover->GetSession();
+        if (session && session->IsBot())
+        {
+            // TEST BRANCH (test-move): a bot never receives CMSG movement, so m_movementInfo.guid
+            // is empty and the stock MoveUpdateSpeed below went out with an empty guid - observers
+            // ignored the new speed and the mounted bot animated at the old rate (sliding legs).
+            Movement::SendBotSpeedUpdate(this, moveTypeToOpcode[mtype][2], GetSpeed(mtype));
+        }
+        else
+        {
+            // Send notification to self
+            WorldPackets::Movement::MoveSetSpeed selfpacket(moveTypeToOpcode[mtype][1]);
+            selfpacket.MoverGUID = GetGUID();
+            selfpacket.SequenceIndex = m_movementCounter++;
+            selfpacket.Speed = GetSpeed(mtype);
+            playerMover->GetSession()->SendPacket(selfpacket.Write());
 
-        // Send notification to other players
-        WorldPackets::Movement::MoveUpdateSpeed packet(moveTypeToOpcode[mtype][2]);
-        packet.Status = &m_movementInfo;
-        packet.Speed = GetSpeed(mtype);
-        playerMover->SendMessageToSet(packet.Write(), false);
+            // Send notification to other players
+            WorldPackets::Movement::MoveUpdateSpeed packet(moveTypeToOpcode[mtype][2]);
+            packet.Status = &m_movementInfo;
+            packet.Speed = GetSpeed(mtype);
+            playerMover->SendMessageToSet(packet.Write(), false);
+        }
     }
     else
     {
@@ -11227,6 +11266,11 @@ void Unit::CleanupBeforeRemoveFromMap(bool finalCleanup)
             RemoveVehicleKit(true);
     }
 
+    // Abort pending events here: left to ~EventProcessor they run after m_spellMods is already
+    // destroyed, and cancelling a SpellEvent then hits freed memory in Player::RestoreSpellMods.
+    // Server-driven sessions outlive and re-enter maps far more often than real clients.
+    m_Events.KillAllEvents(false);
+
     ASSERT(GetGUID());
 
     // A unit may be in removelist and not in world, but it is still in grid
@@ -12574,6 +12618,7 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
                     summoner->ToGameObject()->AI()->SummonedCreatureDies(creature, attacker);
             }
         }
+
     }
 
     // outdoor pvp things, do these after setting the death state, else the player activity notify won't work... doh...
@@ -14178,6 +14223,23 @@ void Unit::SendTeleportPacket(TeleportLocation const& teleportLocation)
         moveTeleport.Facing = teleportLocation.Location.GetOrientation();
         moveTeleport.SequenceIndex = m_movementCounter++;
         playerMover->SendDirectMessage(moveTeleport.Write());
+
+        // 12.x announces the *pre-teleport* MovementInfo here; m_movementInfo is only updated in
+        // the CMSG_MOVE_TELEPORT_ACK handler. A real client answers the move-teleport with its own
+        // position update right after the ack, and that is what makes the landing visible to
+        // nearby players. A Player without a client never sends one, so it stayed at the old spot
+        // for everyone else until it walked again. Announce the landing position instead, like the
+        // 3.3.5 core did. Transport landings keep the old packet: their MovementInfo transport
+        // block is not populated here, and the client derives it from the transport itself.
+        if (!teleportLocation.TransportGuid)
+        {
+            MovementInfo landed = m_movementInfo;
+            landed.guid = GetGUID();
+            landed.time = GameTime::GetGameTimeMS();
+            landed.pos.Relocate(teleportLocation.Location);
+            landed.transport.Reset();
+            moveUpdateTeleport.Status = &landed;
+        }
 
         // Broadcast the packet to everyone except self.
         SendMessageToSet(moveUpdateTeleport.Write(), playerMover);

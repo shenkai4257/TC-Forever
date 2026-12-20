@@ -7240,6 +7240,43 @@ void ObjectMgr::GetTaxiPath(uint32 source, uint32 destination, uint32 &path, uin
     }
 }
 
+// Measured takeoff-to-landing durations uploaded to ForeverDB by players on the official realm
+// (Data/Travel.lua "measured": from>to>seconds>flights). The flight generator uses them as the
+// authoritative trip duration, so the client animation ends when ForeverDB says it will.
+void ObjectMgr::LoadTaxiFlightTimes()
+{
+    uint32 oldMSTime = getMSTime();
+    _taxiFlightTimeMsStore.clear();
+
+    QueryResult result = WorldDatabase.Query("SELECT FromTaxiNode, ToTaxiNode, Seconds FROM taxi_flight_time");
+    if (!result)
+    {
+        TC_LOG_INFO("server.loading", ">> Loaded 0 taxi flight time targets. DB table `taxi_flight_time` is empty.");
+        return;
+    }
+
+    do
+    {
+        Field* fields = result->Fetch();
+        uint16 from = fields[0].GetUInt16();
+        uint16 to = fields[1].GetUInt16();
+        uint32 seconds = fields[2].GetUInt32();
+        if (!seconds)
+            continue;
+
+        _taxiFlightTimeMsStore[(uint32(from) << 16) | to] = seconds * IN_MILLISECONDS;
+    }
+    while (result->NextRow());
+
+    TC_LOG_INFO("server.loading", ">> Loaded {} taxi flight time targets in {} ms", uint32(_taxiFlightTimeMsStore.size()), GetMSTimeDiffToNow(oldMSTime));
+}
+
+uint32 ObjectMgr::GetTaxiFlightTimeMs(uint16 from, uint16 to) const
+{
+    auto itr = _taxiFlightTimeMsStore.find((uint32(from) << 16) | to);
+    return itr != _taxiFlightTimeMsStore.end() ? itr->second : 0;
+}
+
 uint32 ObjectMgr::GetTaxiMountDisplayId(uint32 id, uint32 team, bool allowed_alt_team /* = false */)
 {
     CreatureModel mountModel;

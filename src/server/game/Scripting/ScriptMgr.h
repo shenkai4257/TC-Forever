@@ -276,6 +276,9 @@ class TC_GAME_API ServerScript : public ScriptObject
         // Called when a (valid) packet is received by a client. The packet object is a copy of the original packet, so
         // reading and modifying it is safe. Make sure to check WorldSession pointer before usage, it might be null in case of auth packets
         virtual void OnPacketReceive(WorldSession* session, WorldPacket& packet);
+
+        // Veto hook: return false to drop the client packet before any handler runs.
+        virtual bool CanPacketReceive(WorldSession* session, WorldPacket const& packet);
 };
 
 class TC_GAME_API WorldScript : public ScriptObject
@@ -358,6 +361,8 @@ class TC_GAME_API WorldScript : public ScriptObject
         virtual void OnGameEventStop(uint16 eventId);
 };
 
+// Classic 1.60 / mod-playerbots: a session script reacts to a real client session's
+// update tick (headless bot sessions are driven by the module itself).
 class TC_GAME_API FormulaScript : public ScriptObject
 {
     protected:
@@ -889,11 +894,20 @@ class TC_GAME_API PlayerScript : public ScriptObject
         // Called when a player kills a creature
         virtual void OnCreatureKill(Player* killer, Creature* killed);
 
+        // Called when a creature dies and a player gets the kill credit (the killer's owner or the loot recipient).
+        // Unlike OnCreatureKill this also fires for kills by pets, totems and for tapped creatures.
+
+        // Called before a petition signature is rejected because another character of the same account already
+        // signed it. Scripts may clear alreadySigned to let a server-driven character (bot) sign anyway.
+        virtual void OnBeforePetitionSign(Player* player, ObjectGuid petitionGuid, bool& alreadySigned);
+
         // Called when a player is killed by a creature
         virtual void OnPlayerKilledByCreature(Creature* killer, Player* killed);
 
         // Called when a player's level changes (after the level is applied)
         virtual void OnLevelChanged(Player* player, uint8 oldLevel);
+
+        // Called right before a player is logged out of the world.
 
         // Called when a player's free talent points change (right before the change is applied)
         virtual void OnFreeTalentPointsChanged(Player* player, uint32 points);
@@ -1483,6 +1497,7 @@ class TC_GAME_API ScriptMgr
         void OnSocketOpen(std::shared_ptr<WorldSocket> const& socket);
         void OnSocketClose(std::shared_ptr<WorldSocket> const& socket);
         void OnPacketReceive(WorldSession* session, WorldPacket const& packet);
+        bool CanPacketReceive(WorldSession* session, WorldPacket const& packet);
         void OnPacketSend(WorldSession* session, WorldPacket const& packet);
 
     public: /* WorldScript */
@@ -1670,6 +1685,7 @@ class TC_GAME_API ScriptMgr
         void OnPlayerSave(Player* player);
         void OnPlayerBindToInstance(Player* player, Difficulty difficulty, uint32 mapid, bool permanent, uint8 extendState);
         void OnPlayerUpdateZone(Player* player, uint32 newZone, uint32 newArea);
+        void OnBeforePetitionSign(Player* player, ObjectGuid petitionGuid, bool& alreadySigned);
         void OnQuestStatusChange(Player* player, uint32 questId);
         void OnPlayerRepop(Player* player);
         void OnMovieComplete(Player* player, uint32 movieId);

@@ -1548,6 +1548,14 @@ void ScriptMgr::OnSocketClose(std::shared_ptr<WorldSocket> const& socket)
     FOREACH_SCRIPT(ServerScript)->OnSocketClose(socket);
 }
 
+bool ScriptMgr::CanPacketReceive(WorldSession* session, WorldPacket const& packet)
+{
+    bool result = true;
+    FOR_SCRIPTS(ServerScript, itr, end)
+        result = itr->second->CanPacketReceive(session, packet) && result;
+    return result;
+}
+
 void ScriptMgr::OnPacketReceive(WorldSession* session, WorldPacket const& packet)
 {
     if (SCR_REG_LST(ServerScript).empty())
@@ -1730,6 +1738,8 @@ BattlegroundScript* ScriptMgr::CreateBattlegroundData(BattlegroundMap* map)
     ASSERT(map);
 
     GET_SCRIPT_RET(BattlegroundMapScript, map->GetScriptId(), tmpscript, NULL);
+    TC_LOG_ERROR("bg.battleground", "CreateBattlegroundData: map {} script id {} -> '{}'", map->GetId(),
+                 map->GetScriptId(), tmpscript->GetName());
     return tmpscript->GetBattlegroundScript(map);
 }
 
@@ -2372,6 +2382,11 @@ void ScriptMgr::OnPlayerUpdateZone(Player* player, uint32 newZone, uint32 newAre
     FOREACH_SCRIPT(PlayerScript)->OnUpdateZone(player, newZone, newArea);
 }
 
+void ScriptMgr::OnBeforePetitionSign(Player* player, ObjectGuid petitionGuid, bool& alreadySigned)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnBeforePetitionSign(player, petitionGuid, alreadySigned);
+}
+
 void ScriptMgr::OnQuestStatusChange(Player* player, uint32 questId)
 {
     FOREACH_SCRIPT(PlayerScript)->OnQuestStatusChange(player, questId);
@@ -2916,6 +2931,11 @@ void ServerScript::OnPacketSend(WorldSession* /*session*/, WorldPacket& /*packet
 
 void ServerScript::OnPacketReceive(WorldSession* /*session*/, WorldPacket& /*packet*/)
 {
+}
+
+bool ServerScript::CanPacketReceive(WorldSession* /*session*/, WorldPacket const& /*packet*/)
+{
+    return true;
 }
 
 WorldScript::WorldScript(char const* name) noexcept
@@ -3636,6 +3656,10 @@ void PlayerScript::OnBindToInstance(Player* /*player*/, Difficulty /*difficulty*
 }
 
 void PlayerScript::OnUpdateZone(Player* /*player*/, uint32 /*newZone*/, uint32 /*newArea*/)
+{
+}
+
+void PlayerScript::OnBeforePetitionSign(Player* /*player*/, ObjectGuid /*petitionGuid*/, bool& /*alreadySigned*/)
 {
 }
 

@@ -117,6 +117,12 @@ void CollectionMgr::LoadCharacterData()
 
 void CollectionMgr::SaveToDB(LoginDatabaseTransaction trans)
 {
+    // Headless bot sessions have no battle.net account: every table saved below is account-scoped
+    // and its foreign key points at battlenet_accounts, so a bot save only produces failed inserts
+    // (battlenet_account_transmog_illusions alone logged ~5.7k foreign key errors per session).
+    if (_owner && _owner->IsBot())
+        return;
+
     SaveAccountToys(trans);
     SaveAccountHeirlooms(trans);
     SaveAccountMounts(trans);
@@ -565,6 +571,11 @@ void CollectionMgr::LoadAccountItemAppearances(PreparedQueryResult knownAppearan
 
 void CollectionMgr::SaveAccountItemAppearances(LoginDatabaseTransaction trans)
 {
+    // Headless bot sessions have no battle.net account; battlenet_item_appearances has a
+    // foreign key on it, so skip the collection instead of failing every insert.
+    if (!_owner->GetBattlenetAccountId())
+        return;
+
     uint16 blockIndex = 0;
     boost::to_block_range(*_appearances, DynamicBitsetBlockOutputIterator([this, &blockIndex, trans = trans.get()](uint32 blockValue)
     {

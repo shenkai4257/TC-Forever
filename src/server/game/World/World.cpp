@@ -1512,6 +1512,8 @@ bool World::SetInitialWorldSettings()
 
     //Load weighted graph on taxi nodes path
     TaxiPathGraph::Initialize();
+    // Measured ForeverDB trip durations used by FlightPathMovementGenerator
+    sObjectMgr->LoadTaxiFlightTimes();
     // Load IP Location Database
     sIPLocation->Load();
 
@@ -2667,6 +2669,7 @@ void World::Update(uint32 diff)
         LoginDatabase.KeepAlive();
         WorldDatabase.KeepAlive();
         HotfixDatabase.KeepAlive();
+        // module-owned pools keep their connections alive on the same tick
     }
 
     if (m_timers[WUPDATE_GUILDSAVE].Passed())

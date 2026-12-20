@@ -192,6 +192,14 @@ void WorldSession::HandleGossipHelloOpcode(WorldPackets::NPC::Hello& packet)
     _player->PlayerTalkClass->ClearMenus();
     if (!unit->AI()->OnGossipHello(_player))
     {
+        // Classic 1.60: auctioneers open the auction window directly on interaction (official behavior);
+        // their sniffed gossip menus only hold the single "browse the auction house" entry.
+        if (unit->IsAuctioner())
+        {
+            SendAuctionHello(packet.Unit, unit);
+            return;
+        }
+
         _player->PrepareGossipMenu(unit, _player->GetGossipMenuForSource(unit), true);
         _player->SendPreparedGossip(unit);
     }
