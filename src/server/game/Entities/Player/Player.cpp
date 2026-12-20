@@ -858,7 +858,7 @@ void Player::HandleDrowning(uint32 time_diff)
             m_MirrorTimer[FIRE_TIMER] -= time_diff;
             if (m_MirrorTimer[FIRE_TIMER] < 0)
             {
-                m_MirrorTimer[FIRE_TIMER] += 1 * IN_MILLISECONDS;
+                m_MirrorTimer[FIRE_TIMER] += 2 * IN_MILLISECONDS;
                 // Calculate and deal damage
                 uint32 damage = getEnvironmentalDamage(DAMAGE_LAVA);
                 if (m_MirrorTimerFlags & UNDERWATER_INLAVA)
@@ -24236,6 +24236,12 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
         return;
     }
 
+    // Snapshot health before anything in the removal can tear it down: CombatStop, area-trigger
+    // exits and the aura stripping inside the save path all potentially drop max health below
+    // current, and every such drop clamps current permanently. The snapshot is the pet's honest
+    // condition at dismissal and is what the save must preserve.
+    uint32 const healthAtRemoval = pet->GetHealth();
+
     if (!pet->IsLoading() || pet->IsInWorld())
     {
         pet->CombatStop();
@@ -24245,7 +24251,7 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
     }
 
     // only if current pet in slot
-    pet->SavePetToDB(mode);
+    pet->SavePetToDB(mode, healthAtRemoval);
 
     PetStable::PetInfo const* currentPet = m_petStable ? m_petStable->GetCurrentPet() : nullptr;
     if (!currentPet || currentPet->PetNumber != pet->GetCharmInfo()->GetPetNumber())
