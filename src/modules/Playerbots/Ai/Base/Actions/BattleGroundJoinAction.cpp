@@ -206,9 +206,9 @@ bool BGJoinAction::isUseful()
     if (sPlayerbotAIConfig.RandomBotAutoJoinBG)
         return false;
 
-    // 1.60: bots support Warsong Gulch and Arathi Basin. The queue is addressed by the template id,
-    // not by the 3.3.5 queue enum.
-    BattlegroundTypeId const bgTypes[] = { BATTLEGROUND_WS, BATTLEGROUND_AB };
+    // 1.60: bots support Warsong Gulch, Arathi Basin and Alterac Valley. The queue is addressed by the
+    // template id, not by the 3.3.5 queue enum.
+    BattlegroundTypeId const bgTypes[] = { BATTLEGROUND_WS, BATTLEGROUND_AB, BATTLEGROUND_AV };
     bool foundTemplate = false;
     bool foundBracket = false;
     bool foundJoinable = false;
@@ -455,6 +455,8 @@ bool BGStatusAction::LeaveBG(PlayerbotAI* botAI)
     botAI->ChangeStrategy("-warsong", BOT_STATE_NON_COMBAT);
     botAI->ChangeStrategy("-arathi", BOT_STATE_COMBAT);
     botAI->ChangeStrategy("-arathi", BOT_STATE_NON_COMBAT);
+    botAI->ChangeStrategy("-alterac", BOT_STATE_COMBAT);
+    botAI->ChangeStrategy("-alterac", BOT_STATE_NON_COMBAT);
     botAI->ChangeStrategy("-battleground", BOT_STATE_COMBAT);
     botAI->ChangeStrategy("-battleground", BOT_STATE_NON_COMBAT);
 

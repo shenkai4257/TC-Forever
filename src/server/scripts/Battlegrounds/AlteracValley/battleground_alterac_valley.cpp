@@ -1350,6 +1350,45 @@ struct battleground_alterac_valley : BattlegroundScript
         }
     }
 
+    uint8 GetAlteracValleyNodeStateForAI(uint8 node) const override
+    {
+        if (node >= BG_AV_NODES_MAX)
+            return 0;
+        switch (_nodes[node].State)
+        {
+            case POINT_ASSAULTED: return 1;
+            case POINT_DESTROYED: return 2;
+            case POINT_CONTROLED: return 3;
+            default: return 0;
+        }
+    }
+
+    TeamId GetAlteracValleyNodeOwnerForAI(uint8 node) const override
+    {
+        if (node >= BG_AV_NODES_MAX)
+            return TEAM_NEUTRAL;
+        Team const owner = _nodes[node].Owner;
+        return owner == ALLIANCE ? TEAM_ALLIANCE : owner == HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+    }
+
+    TeamId GetAlteracValleyNodeTotalOwnerForAI(uint8 node) const override
+    {
+        if (node >= BG_AV_NODES_MAX)
+            return TEAM_NEUTRAL;
+        Team const owner = Team(_nodes[node].TotalOwner);
+        return owner == ALLIANCE ? TEAM_ALLIANCE : owner == HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+    }
+
+    TeamId GetAlteracValleyMineOwnerForAI(uint8 mine) const override
+    {
+        if (mine >= 2)
+            return TEAM_NEUTRAL;
+        Team const owner = _mineInfo[mine].Owner;
+        return owner == ALLIANCE ? TEAM_ALLIANCE : owner == HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+    }
+
+    bool IsAlteracValleyCaptainAliveForAI(TeamId team) const override { return IsCaptainAlive(team); }
+
 private:
     /*variables */
     std::array<int32, PVP_TEAMS_COUNT> _teamResources;
@@ -2583,6 +2622,63 @@ private:
             if (player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
                 player->CompleteQuest(questId);
         });
+    }
+
+    // AI modules read the same BG_AV_States numbering the retail script exposes:
+    // 1 assaulted, 2 destroyed, 3 controlled. VMaNGOS stores only assaulted/controlled;
+    // a tower whose controlled owner is no longer its starting team is a destroyed tower.
+    uint8 GetAlteracValleyNodeStateForAI(uint8 node) const override
+    {
+        using namespace ClassicAlteracValley;
+        if (node >= NodesMax)
+            return 0;
+        NodeInfo const& info = _nodes[node];
+        if (info.State == CAV_STATE_ASSAULTED)
+            return 1;
+        if (info.Tower && info.Owner != CAV_TEAM_NEUTRAL)
+        {
+            uint8 const startingOwner = node <= CAV_NODE_STONEHEART_BUNKER ? CAV_TEAM_ALLIANCE : CAV_TEAM_HORDE;
+            if (info.Owner != startingOwner)
+                return 2;
+        }
+        return 3;
+    }
+
+    TeamId GetAlteracValleyNodeOwnerForAI(uint8 node) const override
+    {
+        using namespace ClassicAlteracValley;
+        if (node >= NodesMax)
+            return TEAM_NEUTRAL;
+        uint8 const owner = _nodes[node].Owner;
+        return owner == CAV_TEAM_ALLIANCE ? TEAM_ALLIANCE : owner == CAV_TEAM_HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+    }
+
+    TeamId GetAlteracValleyNodeTotalOwnerForAI(uint8 node) const override
+    {
+        using namespace ClassicAlteracValley;
+        if (node >= NodesMax)
+            return TEAM_NEUTRAL;
+        uint8 const owner = _nodes[node].TotalOwner;
+        return owner == CAV_TEAM_ALLIANCE ? TEAM_ALLIANCE : owner == CAV_TEAM_HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+    }
+
+    TeamId GetAlteracValleyMineOwnerForAI(uint8 mine) const override
+    {
+        using namespace ClassicAlteracValley;
+        if (mine >= 2)
+            return TEAM_NEUTRAL;
+        uint8 const owner = _mineOwner[mine];
+        return owner == CAV_TEAM_ALLIANCE ? TEAM_ALLIANCE : owner == CAV_TEAM_HORDE ? TEAM_HORDE : TEAM_NEUTRAL;
+    }
+
+    bool IsAlteracValleyCaptainAliveForAI(TeamId team) const override
+    {
+        using namespace ClassicAlteracValley;
+        if (team == TEAM_ALLIANCE)
+            return battlegroundMap->GetWorldStateValue(CAV_WS_BALINDA_ALIVE) == 1;
+        if (team == TEAM_HORDE)
+            return battlegroundMap->GetWorldStateValue(CAV_WS_GALVANGAR_ALIVE) == 1;
+        return false;
     }
 
     std::array<ClassicAlteracValley::NodeInfo, ClassicAlteracValley::NodesMax> _nodes;

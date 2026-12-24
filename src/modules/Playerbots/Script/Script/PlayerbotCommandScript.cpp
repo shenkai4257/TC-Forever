@@ -364,14 +364,15 @@ public:
             char const* name;
         };
         std::vector<BgQueueRef> queues;
-        for (BattlegroundTypeId type : { BATTLEGROUND_WS, BATTLEGROUND_AB })
+        for (BattlegroundTypeId type : { BATTLEGROUND_WS, BATTLEGROUND_AB, BATTLEGROUND_AV })
         {
             BattlegroundTemplate const* bgTemplate = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(type);
             if (!bgTemplate || bgTemplate->MapIDs.empty())
                 continue;
+            char const* name = type == BATTLEGROUND_AB ? "AB" : type == BATTLEGROUND_AV ? "AV" : "WSG";
             queues.push_back({ type,
                                BattlegroundMgr::BGQueueTypeId(uint16(bgTemplate->Id), BattlegroundQueueIdType::Battleground, false, 0),
-                               uint32(bgTemplate->MapIDs.front()), type == BATTLEGROUND_AB ? "AB" : "WSG" });
+                               uint32(bgTemplate->MapIDs.front()), name });
         }
 
         std::set<uint32> seenInstances;
@@ -395,6 +396,20 @@ public:
                             bg->GetTeamScore(TEAM_HORDE), bg->GetPlayersCountByTeam(ALLIANCE), bg->GetPlayersCountByTeam(HORDE),
                             bg->GetArathiNodeStateForAI(0), bg->GetArathiNodeStateForAI(1), bg->GetArathiNodeStateForAI(2),
                             bg->GetArathiNodeStateForAI(3), bg->GetArathiNodeStateForAI(4)));
+                    else if (bg->GetTypeID() == BATTLEGROUND_AV)
+                    {
+                        std::string avNodes;
+                        for (uint8 node = 0; node < 15; ++node)
+                            avNodes += std::to_string(bg->GetAlteracValleyNodeStateForAI(node));
+                        handler->SendSysMessage(Trinity::StringFormat(
+                            "bg instance={} type=AV map={} bracket={} status={} elapsedMs={} remainingMs={} scoreA={} scoreH={} "
+                            "playersA={} playersH={} mines={}{} nodes={}",
+                            bg->GetInstanceID(), bg->GetMapId(), uint32(bg->GetBracketId()), uint32(bg->GetStatus()),
+                            bg->GetElapsedTime(), bg->GetRemainingTime(), bg->GetTeamScore(TEAM_ALLIANCE),
+                            bg->GetTeamScore(TEAM_HORDE), bg->GetPlayersCountByTeam(ALLIANCE), bg->GetPlayersCountByTeam(HORDE),
+                            uint32(bg->GetAlteracValleyMineOwnerForAI(0)), uint32(bg->GetAlteracValleyMineOwnerForAI(1)),
+                            avNodes));
+                    }
                     else
                         handler->SendSysMessage(Trinity::StringFormat(
                             "bg instance={} type=WSG map={} bracket={} status={} elapsedMs={} remainingMs={} scoreA={} scoreH={} "

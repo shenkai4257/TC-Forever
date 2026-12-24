@@ -41,6 +41,19 @@ enum WSBotStrategy : uint8
     WS_STRATEGY_MAX = 3,
 };
 
+enum AVBotStrategy : uint8
+{
+    AV_STRATEGY_BALANCED = 0,
+    AV_STRATEGY_OFFENSIVE = 1,
+    AV_STRATEGY_DEFENSIVE = 2,
+    AV_STRATEGY_MAX = 3,
+};
+
+// Alterac Valley team plans (same numeric values as WSBotStrategy, the manager randomises both teams 0..2).
+constexpr uint8 AV_DEFENDER_ROLES_BALANCED = 4;
+constexpr uint8 AV_DEFENDER_ROLES_OFFENSIVE = 1;
+constexpr uint8 AV_DEFENDER_ROLES_DEFENSIVE = 9;
+
 struct BGStrategyData
 {
     uint8 allianceStrategy = WS_STRATEGY_BALANCED;
@@ -93,7 +106,7 @@ private:
         Moved
     };
 
-    bool moveToStart();
+    bool moveToStart(bool force = false);
     bool selectObjective(bool reset = false);
     bool selectArathiObjective(bool reset);
     bool moveToArathiObjective();
@@ -101,6 +114,11 @@ private:
     bool MoveToAbWaypoint();
     void ClearAbPath();
     bool IsArathiDefender() const;
+    bool selectAlteracObjective(bool reset);
+    bool moveToAlteracObjective();
+    bool SelectAvPath();
+    bool MoveToAvWaypoint();
+    void ClearAvPath();
     bool attackFC();
     void resetObjective();
 
@@ -131,6 +149,17 @@ private:
     bool _abReverse = false;
     uint32 _abPathMs = 0;
     float _abPathDistance = 0.0f;
+
+    // Alterac Valley objective and path state.
+    int32 _avTargetNode = -1;
+    uint32 _avInstanceId = 0;
+    float _avGoalX = 0.0f;
+    float _avGoalY = 0.0f;
+    BattleBotPath* _avPath = nullptr;
+    uint32 _avNextPoint = 0;
+    bool _avReverse = false;
+    uint32 _avPathMs = 0;
+    float _avPathDistance = 0.0f;
 };
 
 class WsgObjectiveRefreshAction : public BGTactics

@@ -16,6 +16,8 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "Playerbots.h"
+#include "PositionValue.h"
+#include "PvpTriggers.h"
 #include "PvpValues.h"
 
 #include <algorithm>
@@ -452,6 +454,342 @@ BattleBotPath vPath_AB_Farm_to_LumberMill = {
     {854.326f, 1150.55f, 11.537f, nullptr},
 };
 
+// Alterac Valley positions and AC node movement targets. The captains/bosses are the real
+// classic creatures (Balinda/Galvangar, Vanndar/Drek'Thar) spawned on map 30.
+Position const AV_CAVE_SPAWN_ALLIANCE = {872.460f, -491.571f, 96.546f, 0.0f};
+Position const AV_CAVE_SPAWN_HORDE = {-1437.127f, -608.382f, 51.185f, 0.0f};
+Position const AV_WAITING_POS_ALLIANCE = {793.627f, -493.814f, 99.689f, 3.09f};
+Position const AV_WAITING_POS_HORDE = {-1381.865f, -544.872f, 54.773f, 0.76f};
+Position const AV_BOSS_WAIT_H = {689.210f, -20.173f, 50.620f, 0.0f};
+Position const AV_BOSS_WAIT_A = {-1361.773f, -248.977f, 99.369f, 0.0f};
+Position const AV_ALLIANCE_BOSS_POS = {722.430f, -10.998f, 50.705f, 0.0f};       // Vanndar Stormpike
+Position const AV_HORDE_BOSS_POS = {-1370.260f, -219.702f, 98.510f, 0.0f};       // Drek'Thar
+Position const AV_ALLIANCE_CAPTAIN_POS = {-57.789f, -286.597f, 15.648f, 0.0f};   // Balinda Stonehearth
+Position const AV_HORDE_CAPTAIN_POS = {-545.230f, -165.350f, 57.789f, 0.0f};     // Galvangar
+Position const AV_MINE_SOUTH_1 = {-860.159f, -12.780f, 70.817f, 0.0f};
+Position const AV_MINE_SOUTH_2 = {-827.639f, -147.314f, 62.565f, 0.0f};
+Position const AV_MINE_SOUTH_3 = {-920.228f, -134.594f, 61.478f, 0.0f};
+Position const AV_MINE_NORTH_1 = {822.477f, -456.782f, 48.569f, 0.0f};
+Position const AV_MINE_NORTH_2 = {966.362f, -446.570f, 56.641f, 0.0f};
+Position const AV_MINE_NORTH_3 = {952.081f, -335.073f, 63.579f, 0.0f};
+
+struct AvNodePositionData
+{
+    Position pos;
+    float maxRadius;
+};
+
+std::unordered_map<uint8, AvNodePositionData> const AVNodeMovementTargets =
+{
+    {BG_AV_NODES_FIRSTAID_STATION, {Position(640.364f, -36.535f, 45.625f), 15.0f}},
+    {BG_AV_NODES_STORMPIKE_GRAVE, {Position(665.598f, -292.976f, 30.291f), 15.0f}},
+    {BG_AV_NODES_STONEHEART_GRAVE, {Position(76.108f, -399.602f, 45.730f), 15.0f}},
+    {BG_AV_NODES_SNOWFALL_GRAVE, {Position(-201.298f, -119.661f, 78.291f), 15.0f}},
+    {BG_AV_NODES_ICEBLOOD_GRAVE, {Position(-617.858f, -400.654f, 59.692f), 15.0f}},
+    {BG_AV_NODES_FROSTWOLF_GRAVE, {Position(-1083.803f, -341.520f, 55.304f), 15.0f}},
+    {BG_AV_NODES_FROSTWOLF_HUT, {Position(-1405.678f, -309.108f, 89.377f, 0.392f), 10.0f}},
+    {BG_AV_NODES_DUNBALDAR_SOUTH, {Position(556.551f, -77.240f, 51.931f), 0.0f}},
+    {BG_AV_NODES_DUNBALDAR_NORTH, {Position(670.664f, -142.031f, 63.666f), 0.0f}},
+    {BG_AV_NODES_ICEWING_BUNKER, {Position(200.310f, -361.232f, 56.387f), 0.0f}},
+    {BG_AV_NODES_STONEHEART_BUNKER, {Position(-156.302f, -440.032f, 40.403f), 0.0f}},
+    {BG_AV_NODES_ICEBLOOD_TOWER, {Position(-569.702f, -265.362f, 75.009f), 0.0f}},
+    {BG_AV_NODES_TOWER_POINT, {Position(-767.439f, -360.200f, 90.895f), 0.0f}},
+    {BG_AV_NODES_FROSTWOLF_ETOWER, {Position(-1303.737f, -314.070f, 113.868f), 0.0f}},
+    {BG_AV_NODES_FROSTWOLF_WTOWER, {Position(-1300.648f, -267.356f, 114.151f), 0.0f}},
+};
+
+uint32 const AV_BANNER_ENTRIES[] =
+{
+    BG_AV_OBJECTID_BANNER_H_B, BG_AV_OBJECTID_BANNER_H, BG_AV_OBJECTID_BANNER_A_B,
+    BG_AV_OBJECTID_BANNER_A, BG_AV_OBJECTID_BANNER_CONT_A, BG_AV_OBJECTID_BANNER_CONT_A_B,
+    BG_AV_OBJECTID_BANNER_CONT_H_B, BG_AV_OBJECTID_BANNER_CONT_H, BG_AV_OBJECTID_BANNER_SNOWFALL_N,
+};
+
+// Attack lists are ordered in the order the team should push them, as in the AC module.
+std::vector<uint8> const AV_AttackObjectives_Horde = {
+    BG_AV_NODES_STONEHEART_GRAVE,
+    BG_AV_NODES_STONEHEART_BUNKER,
+    BG_AV_NODES_ICEWING_BUNKER,
+    BG_AV_NODES_STORMPIKE_GRAVE,
+    BG_AV_NODES_DUNBALDAR_SOUTH,
+    BG_AV_NODES_DUNBALDAR_NORTH,
+    BG_AV_NODES_FIRSTAID_STATION,
+};
+
+std::vector<uint8> const AV_AttackObjectives_Alliance = {
+    BG_AV_NODES_ICEBLOOD_GRAVE,
+    BG_AV_NODES_ICEBLOOD_TOWER,
+    BG_AV_NODES_TOWER_POINT,
+    BG_AV_NODES_FROSTWOLF_GRAVE,
+    BG_AV_NODES_FROSTWOLF_ETOWER,
+    BG_AV_NODES_FROSTWOLF_WTOWER,
+    BG_AV_NODES_FROSTWOLF_HUT,
+};
+
+std::vector<uint8> const AV_DefendObjectives_Horde = {
+    BG_AV_NODES_FROSTWOLF_HUT,
+    BG_AV_NODES_FROSTWOLF_WTOWER,
+    BG_AV_NODES_FROSTWOLF_ETOWER,
+    BG_AV_NODES_FROSTWOLF_GRAVE,
+    BG_AV_NODES_TOWER_POINT,
+    BG_AV_NODES_ICEBLOOD_TOWER,
+    BG_AV_NODES_ICEBLOOD_GRAVE,
+};
+
+std::vector<uint8> const AV_DefendObjectives_Alliance = {
+    BG_AV_NODES_FIRSTAID_STATION,
+    BG_AV_NODES_DUNBALDAR_SOUTH,
+    BG_AV_NODES_DUNBALDAR_NORTH,
+    BG_AV_NODES_STORMPIKE_GRAVE,
+    BG_AV_NODES_ICEWING_BUNKER,
+    BG_AV_NODES_STONEHEART_BUNKER,
+    BG_AV_NODES_STONEHEART_GRAVE,
+};
+
+BattleBotPath vPath_AV_AllianceSpawn_To_AllianceCrossroad1 = {
+    {768.306f, -492.228f, 97.862f, nullptr}, {758.694f, -489.560f, 96.219f, nullptr},
+    {718.949f, -473.185f, 75.285f, nullptr}, {701.759f, -457.199f, 64.398f, nullptr},
+    {691.888f, -424.726f, 63.641f, nullptr}, {663.458f, -408.930f, 67.525f, nullptr},
+    {650.696f, -400.027f, 67.948f, nullptr}, {621.638f, -383.551f, 67.511f, nullptr},
+    {584.176f, -395.038f, 65.210f, nullptr}, {554.333f, -392.831f, 55.495f, nullptr},
+    {518.020f, -415.663f, 43.470f, nullptr}, {444.974f, -429.032f, 27.276f, nullptr},
+    {418.297f, -409.409f, 9.173f, nullptr},  {400.182f, -392.450f, -1.197f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceFortress_To_AllianceCrossroad1 = {
+    {654.750f, -32.779f, 48.611f, nullptr},  {639.731f, -46.509f, 44.072f, nullptr},
+    {630.953f, -64.360f, 41.341f, nullptr},  {634.789f, -85.583f, 41.495f, nullptr},
+    {628.271f, -100.943f, 40.328f, nullptr}, {621.330f, -129.900f, 33.687f, nullptr},
+    {620.615f, -153.156f, 33.606f, nullptr}, {622.186f, -171.443f, 36.848f, nullptr},
+    {624.456f, -188.047f, 38.569f, nullptr}, {629.185f, -222.637f, 38.362f, nullptr},
+    {633.239f, -252.286f, 34.275f, nullptr}, {635.941f, -272.053f, 30.130f, nullptr},
+    {632.884f, -294.946f, 30.267f, nullptr}, {625.348f, -322.407f, 30.133f, nullptr},
+    {608.386f, -335.968f, 30.347f, nullptr}, {588.856f, -331.991f, 30.485f, nullptr},
+    {560.140f, -327.872f, 17.396f, nullptr}, {530.523f, -324.481f, 1.718f, nullptr},
+    {511.340f, -329.767f, -1.084f, nullptr}, {497.221f, -341.494f, -1.184f, nullptr},
+    {465.281f, -365.577f, -1.243f, nullptr}, {437.839f, -376.473f, -1.243f, nullptr},
+    {414.292f, -384.557f, -1.243f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCrossroad1_To_AllianceCrossroad2 = {
+    {391.160f, -391.667f, -1.244f, nullptr}, {369.595f, -388.874f, -0.153f, nullptr},
+    {334.986f, -384.282f, -0.726f, nullptr}, {308.373f, -383.026f, -0.336f, nullptr},
+    {287.175f, -386.773f, 5.531f, nullptr},  {276.595f, -394.487f, 12.126f, nullptr},
+    {264.248f, -405.109f, 23.509f, nullptr}, {253.142f, -412.069f, 31.665f, nullptr},
+    {237.243f, -416.570f, 37.103f, nullptr}, {216.805f, -416.987f, 40.497f, nullptr},
+    {195.369f, -407.750f, 42.876f, nullptr}, {179.619f, -402.642f, 42.793f, nullptr},
+    {157.154f, -391.535f, 43.616f, nullptr}, {137.928f, -380.956f, 43.018f, nullptr},
+    {117.990f, -380.243f, 43.571f, nullptr}
+};
+
+BattleBotPath vPath_AV_StoneheartGrave_To_AllianceCrossroad2 = {
+    {73.141f, -481.863f, 48.479f, nullptr}, {72.974f, -461.923f, 48.498f, nullptr},
+    {73.498f, -443.377f, 48.989f, nullptr}, {74.061f, -423.435f, 49.235f, nullptr},
+    {83.086f, -403.871f, 47.412f, nullptr}, {102.003f, -388.023f, 45.095f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCrossroad2_To_StoneheartBunker = {
+    {113.412f, -381.154f, 44.324f, nullptr},  {87.868f, -389.039f, 45.025f, nullptr},
+    {62.170f, -388.790f, 45.012f, nullptr},   {30.645f, -390.873f, 45.644f, nullptr},
+    {6.239f, -410.405f, 45.157f, nullptr},    {-11.185f, -423.994f, 45.222f, nullptr},
+    {-19.595f, -437.877f, 46.383f, nullptr},  {-31.747f, -451.316f, 45.500f, nullptr},
+    {-49.279f, -466.706f, 41.101f, nullptr},  {-78.427f, -459.899f, 27.648f, nullptr},
+    {-103.623f, -467.766f, 24.806f, nullptr}, {-113.718f, -476.527f, 25.802f, nullptr},
+    {-129.793f, -481.160f, 27.735f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCrossroad2_To_AllianceCaptain = {
+    {117.948f, -363.836f, 43.485f, nullptr}, {110.096f, -342.635f, 41.331f, nullptr},
+    {92.672f, -320.463f, 35.312f, nullptr},  {75.147f, -303.007f, 29.411f, nullptr},
+    {59.694f, -293.137f, 24.670f, nullptr},  {41.342f, -293.374f, 17.193f, nullptr},
+    {22.388f, -299.599f, 14.204f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCrossroads3_To_SnowfallGraveyard = {
+    {-141.090f, -248.599f, 6.746f, nullptr},  {-147.551f, -233.354f, 9.675f, nullptr},
+    {-153.353f, -219.665f, 17.267f, nullptr}, {-159.091f, -205.990f, 26.091f, nullptr},
+    {-164.041f, -188.716f, 35.813f, nullptr}, {-170.634f, -166.838f, 51.540f, nullptr},
+    {-183.338f, -154.159f, 64.252f, nullptr}, {-193.333f, -139.166f, 74.581f, nullptr},
+    {-199.853f, -124.194f, 78.247f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCaptain_To_AllianceCrossroad3 = {
+    {31.023f, -290.783f, 15.966f, nullptr},   {31.857f, -270.165f, 16.040f, nullptr},
+    {26.531f, -242.488f, 14.158f, nullptr},   {3.448f, -241.318f, 11.900f, nullptr},
+    {-24.158f, -233.744f, 9.802f, nullptr},   {-55.556f, -235.327f, 10.038f, nullptr},
+    {-93.670f, -255.273f, 6.264f, nullptr},   {-117.164f, -263.636f, 6.363f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCaptain_To_HordeCrossroad3 = {
+    {31.023f, -290.783f, 15.966f, nullptr}, {31.857f, -270.165f, 16.040f, nullptr},
+    {26.531f, -242.488f, 14.158f, nullptr}, {3.448f, -241.318f, 11.900f, nullptr},
+    {-24.158f, -233.744f, 9.802f, nullptr}, {-55.556f, -235.327f, 10.038f, nullptr},
+    {-93.670f, -255.273f, 6.264f, nullptr}, {-117.164f, -263.636f, 6.363f, nullptr},
+    {-154.433f, -272.428f, 8.016f, nullptr},  {-165.219f, -277.141f, 9.138f, nullptr},
+    {-174.154f, -281.561f, 7.062f, nullptr},  {-189.765f, -290.755f, 6.668f, nullptr},
+    {-213.121f, -303.227f, 6.668f, nullptr},  {-240.497f, -315.013f, 6.668f, nullptr},
+    {-260.829f, -329.400f, 6.677f, nullptr},  {-280.652f, -344.530f, 6.668f, nullptr},
+    {-305.708f, -363.655f, 6.668f, nullptr},  {-326.363f, -377.530f, 6.668f, nullptr},
+    {-347.706f, -377.546f, 11.493f, nullptr}, {-361.965f, -373.012f, 13.904f, nullptr},
+    {-379.646f, -367.389f, 16.907f, nullptr}, {-399.610f, -353.045f, 17.793f, nullptr},
+    {-411.324f, -335.019f, 17.564f, nullptr}, {-421.800f, -316.128f, 17.843f, nullptr},
+    {-435.855f, -293.863f, 19.553f, nullptr}, {-454.279f, -277.457f, 21.943f, nullptr},
+    {-473.868f, -280.536f, 24.837f, nullptr}, {-492.305f, -289.846f, 29.787f, nullptr},
+    {-504.724f, -313.745f, 31.938f, nullptr}, {-518.431f, -333.087f, 34.017f, nullptr}
+};
+
+BattleBotPath vPath_AV_StoneheartBunker_To_HordeCrossroad3 = {
+    {-507.656f, -342.031f, 33.079f, nullptr}, {-490.580f, -348.193f, 29.170f, nullptr},
+    {-458.194f, -343.101f, 31.685f, nullptr}, {-441.632f, -329.773f, 19.349f, nullptr},
+    {-429.951f, -333.153f, 18.078f, nullptr}, {-415.858f, -341.834f, 17.865f, nullptr},
+    {-406.698f, -361.322f, 17.764f, nullptr}, {-394.097f, -376.775f, 16.309f, nullptr},
+    {-380.107f, -393.161f, 10.662f, nullptr}, {-359.474f, -405.379f, 10.437f, nullptr},
+    {-343.166f, -415.036f, 10.177f, nullptr}, {-328.328f, -423.823f, 11.057f, nullptr},
+    {-315.454f, -431.447f, 17.709f, nullptr}, {-296.180f, -449.228f, 22.316f, nullptr},
+    {-272.700f, -459.303f, 28.764f, nullptr}, {-262.987f, -457.030f, 30.248f, nullptr},
+    {-244.145f, -452.620f, 25.754f, nullptr}, {-221.311f, -448.195f, 25.166f, nullptr},
+    {-201.762f, -457.441f, 27.413f, nullptr}, {-172.130f, -474.654f, 28.884f, nullptr},
+    {-153.135f, -480.692f, 30.459f, nullptr}, {-137.077f, -478.766f, 28.798f, nullptr}
+};
+
+BattleBotPath vPath_AV_AllianceCrossroad1_To_AllianceMine = {
+    {414.329f, -386.483f, -1.244f, nullptr}, {428.252f, -380.010f, -1.244f, nullptr},
+    {446.203f, -372.263f, -1.244f, nullptr}, {468.352f, -360.936f, -1.244f, nullptr},
+    {490.502f, -344.252f, -1.228f, nullptr}, {515.565f, -328.078f, -1.085f, nullptr},
+    {531.431f, -323.435f, 1.906f, nullptr},  {548.612f, -324.795f, 10.162f, nullptr},
+    {565.412f, -326.485f, 20.217f, nullptr}, {579.313f, -331.417f, 28.435f, nullptr},
+    {593.026f, -336.281f, 30.215f, nullptr}, {614.580f, -331.387f, 30.236f, nullptr},
+    {626.524f, -309.520f, 30.375f, nullptr}, {642.822f, -290.896f, 30.201f, nullptr},
+    {661.428f, -285.810f, 29.862f, nullptr}, {670.488f, -281.637f, 27.951f, nullptr},
+    {687.522f, -273.793f, 23.510f, nullptr}, {706.938f, -272.231f, 31.122f, nullptr},
+    {725.715f, -281.845f, 40.529f, nullptr}, {733.208f, -296.224f, 47.418f, nullptr},
+    {742.182f, -308.196f, 52.947f, nullptr}, {749.742f, -319.208f, 56.275f, nullptr},
+    {760.992f, -335.660f, 60.279f, nullptr}, {783.734f, -342.468f, 61.410f, nullptr},
+    {791.843f, -330.986f, 63.040f, nullptr}, {800.683f, -338.452f, 63.286f, nullptr},
+    {812.383f, -337.218f, 64.698f, nullptr}, {826.326f, -331.789f, 64.492f, nullptr},
+    {839.641f, -338.601f, 65.461f, nullptr}, {851.763f, -345.123f, 65.935f, nullptr},
+    {871.511f, -345.464f, 64.947f, nullptr}, {882.320f, -340.819f, 66.864f, nullptr},
+    {898.911f, -333.166f, 67.532f, nullptr}, {910.825f, -334.185f, 66.889f, nullptr},
+    {922.109f, -336.746f, 66.120f, nullptr}, {929.915f, -353.314f, 65.902f, nullptr},
+    {918.736f, -367.359f, 66.307f, nullptr}, {920.196f, -380.444f, 62.599f, nullptr},
+    {920.625f, -400.310f, 59.454f, nullptr}, {920.521f, -410.085f, 57.002f, nullptr},
+    {917.319f, -424.261f, 56.972f, nullptr}, {909.302f, -429.930f, 58.459f, nullptr},
+    {893.164f, -430.083f, 55.782f, nullptr}, {873.846f, -425.108f, 51.387f, nullptr},
+    {860.920f, -421.705f, 51.032f, nullptr}, {839.651f, -412.104f, 47.572f, nullptr},
+    {831.515f, -410.477f, 47.778f, nullptr}
+};
+
+BattleBotPath vPath_AV_HordeSpawn_To_MainRoad = {
+    {-1366.182f, -532.170f, 53.354f, nullptr}, {-1325.007f, -516.055f, 51.554f, nullptr},
+    {-1273.492f, -514.574f, 50.360f, nullptr}, {-1232.875f, -515.097f, 51.085f, nullptr},
+    {-1201.299f, -500.807f, 51.665f, nullptr}, {-1161.199f, -476.367f, 54.956f, nullptr},
+    {-1135.679f, -469.551f, 56.934f, nullptr}, {-1113.439f, -458.271f, 52.196f, nullptr},
+    {-1086.750f, -444.735f, 52.903f, nullptr}, {-1061.950f, -434.380f, 51.396f, nullptr},
+    {-1031.777f, -424.596f, 51.262f, nullptr}, {-967.556f, -399.110f, 49.213f, nullptr}
+};
+
+BattleBotPath vPath_AV_SnowfallGraveyard_To_HordeCaptain = {
+    {-213.992f, -103.451f, 79.389f, nullptr}, {-222.690f, -95.820f, 77.588f, nullptr},
+    {-237.377f, -88.173f, 65.871f, nullptr},  {-253.605f, -85.059f, 56.342f, nullptr},
+    {-272.886f, -94.676f, 42.306f, nullptr},  {-289.627f, -108.123f, 26.978f, nullptr},
+    {-304.265f, -105.120f, 20.341f, nullptr}, {-316.857f, -92.162f, 22.999f, nullptr},
+    {-332.066f, -75.537f, 27.062f, nullptr},  {-358.184f, -76.459f, 27.212f, nullptr},
+    {-388.166f, -81.693f, 23.836f, nullptr},  {-407.733f, -90.216f, 23.385f, nullptr},
+    {-420.646f, -122.109f, 23.955f, nullptr}, {-418.916f, -143.640f, 24.135f, nullptr},
+    {-419.211f, -171.836f, 24.088f, nullptr}, {-425.798f, -195.843f, 26.290f, nullptr},
+    {-445.352f, -195.483f, 35.300f, nullptr}, {-464.614f, -194.387f, 49.409f, nullptr},
+    {-477.910f, -193.219f, 54.985f, nullptr}, {-488.230f, -187.985f, 56.729f, nullptr}
+};
+
+BattleBotPath vPath_AV_HordeCrossroad3_To_IcebloodTower = {
+    {-533.792f, -341.435f, 35.860f, nullptr}, {-551.527f, -332.298f, 38.432f, nullptr},
+    {-574.093f, -312.653f, 44.791f, nullptr}
+};
+
+BattleBotPath vPath_AV_IcebloodTower_To_HordeCaptain = {
+    {-569.690f, -295.928f, 49.096f, nullptr}, {-559.809f, -282.641f, 52.074f, nullptr},
+    {-546.890f, -261.488f, 53.194f, nullptr}, {-529.471f, -236.931f, 56.746f, nullptr},
+    {-518.182f, -222.736f, 56.922f, nullptr}, {-500.372f, -205.938f, 57.364f, nullptr},
+    {-494.455f, -190.473f, 57.190f, nullptr}
+};
+
+BattleBotPath vPath_AV_IcebloodTower_To_IcebloodGrave = {
+    {-584.305f, -313.025f, 47.651f, nullptr}, {-600.831f, -327.032f, 51.026f, nullptr},
+    {-613.276f, -343.187f, 54.958f, nullptr}, {-625.873f, -364.812f, 56.829f, nullptr},
+    {-625.494f, -390.816f, 58.781f, nullptr}
+};
+
+BattleBotPath vPath_AV_IcebloodGrave_To_TowerBottom = {
+    {-635.524f, -393.738f, 59.527f, nullptr}, {-659.484f, -386.214f, 63.131f, nullptr},
+    {-679.221f, -374.851f, 65.710f, nullptr}, {-694.579f, -368.145f, 66.017f, nullptr},
+    {-726.698f, -346.235f, 66.804f, nullptr}, {-743.446f, -345.899f, 66.566f, nullptr},
+    {-754.564f, -344.804f, 67.422f, nullptr}
+};
+
+BattleBotPath vPath_AV_TowerBottom_To_HordeCrossroad1 = {
+    {-764.722f, -339.262f, 67.669f, nullptr},  {-777.559f, -338.964f, 66.287f, nullptr},
+    {-796.674f, -341.982f, 61.848f, nullptr},  {-812.721f, -346.317f, 53.286f, nullptr},
+    {-826.586f, -350.765f, 50.140f, nullptr},  {-842.410f, -355.642f, 49.750f, nullptr},
+    {-861.475f, -361.517f, 50.514f, nullptr},  {-878.634f, -366.805f, 49.987f, nullptr},
+    {-897.097f, -374.362f, 48.931f, nullptr},  {-920.177f, -383.808f, 49.487f, nullptr},
+    {-947.087f, -392.660f, 48.533f, nullptr},  {-977.268f, -395.606f, 49.426f, nullptr},
+    {-993.685f, -394.251f, 50.180f, nullptr},  {-1016.760f, -390.774f, 50.955f, nullptr},
+    {-1042.994f, -383.854f, 50.904f, nullptr}, {-1066.925f, -377.541f, 52.535f, nullptr},
+    {-1103.309f, -365.939f, 51.502f, nullptr}, {-1127.469f, -354.968f, 51.502f, nullptr}
+};
+
+BattleBotPath vPath_AV_HordeCrossroad1_To_FrostwolfGrave = {
+    {-1127.565f, -340.254f, 51.753f, nullptr}, {-1112.843f, -337.645f, 53.368f, nullptr},
+    {-1089.873f, -334.993f, 54.580f, nullptr}
+};
+
+BattleBotPath vPath_AV_HordeCrossroad1_To_HordeFortress = {
+    {-1140.070f, -349.834f, 51.090f, nullptr}, {-1161.807f, -352.447f, 51.782f, nullptr},
+    {-1182.047f, -361.856f, 52.458f, nullptr}, {-1203.318f, -365.951f, 54.427f, nullptr},
+    {-1228.105f, -367.462f, 58.155f, nullptr}, {-1243.013f, -357.409f, 59.866f, nullptr},
+    {-1245.382f, -337.206f, 59.322f, nullptr}, {-1236.790f, -323.051f, 60.500f, nullptr},
+    {-1227.642f, -311.981f, 63.269f, nullptr}, {-1217.120f, -299.546f, 69.058f, nullptr},
+    {-1207.536f, -288.218f, 71.742f, nullptr}, {-1198.808f, -270.859f, 72.431f, nullptr},
+    {-1203.695f, -255.038f, 72.498f, nullptr}, {-1220.292f, -252.715f, 73.243f, nullptr},
+    {-1236.539f, -252.215f, 73.326f, nullptr}, {-1246.512f, -257.577f, 73.326f, nullptr},
+    {-1257.051f, -272.847f, 73.018f, nullptr}, {-1265.600f, -284.769f, 77.939f, nullptr},
+    {-1282.656f, -290.696f, 88.334f, nullptr}, {-1292.589f, -290.809f, 90.446f, nullptr},
+    {-1307.385f, -290.950f, 90.681f, nullptr}, {-1318.955f, -291.061f, 90.451f, nullptr},
+    {-1332.717f, -291.117f, 90.806f, nullptr}, {-1346.880f, -287.015f, 91.066f, nullptr}
+};
+
+BattleBotPath vPath_AV_FrostwolfGrave_To_HordeMine = {
+    {-1075.070f, -332.081f, 55.758f, nullptr}, {-1055.926f, -326.469f, 57.026f, nullptr},
+    {-1036.115f, -328.239f, 59.368f, nullptr}, {-1018.217f, -332.306f, 59.335f, nullptr},
+    {-990.396f, -337.397f, 58.342f, nullptr},  {-963.987f, -335.529f, 60.945f, nullptr},
+    {-954.477f, -321.258f, 63.429f, nullptr},  {-951.052f, -301.476f, 64.761f, nullptr},
+    {-955.257f, -282.794f, 63.683f, nullptr},  {-960.355f, -261.040f, 64.498f, nullptr},
+    {-967.410f, -230.933f, 67.408f, nullptr},  {-967.187f, -207.444f, 68.924f, nullptr},
+};
+
+std::vector<BattleBotPath*> const vPaths_AV = {
+    &vPath_AV_AllianceSpawn_To_AllianceCrossroad1,
+    &vPath_AV_AllianceFortress_To_AllianceCrossroad1,
+    &vPath_AV_AllianceCrossroad1_To_AllianceCrossroad2,
+    &vPath_AV_StoneheartGrave_To_AllianceCrossroad2,
+    &vPath_AV_AllianceCrossroad2_To_StoneheartBunker,
+    &vPath_AV_AllianceCrossroad2_To_AllianceCaptain,
+    &vPath_AV_AllianceCaptain_To_HordeCrossroad3,
+    &vPath_AV_AllianceCrossroads3_To_SnowfallGraveyard,
+    &vPath_AV_StoneheartBunker_To_HordeCrossroad3,
+    &vPath_AV_AllianceCrossroad1_To_AllianceMine,
+    &vPath_AV_HordeSpawn_To_MainRoad,
+    &vPath_AV_SnowfallGraveyard_To_HordeCaptain,
+    &vPath_AV_HordeCrossroad3_To_IcebloodTower,
+    &vPath_AV_IcebloodTower_To_HordeCaptain,
+    &vPath_AV_IcebloodTower_To_IcebloodGrave,
+    &vPath_AV_IcebloodGrave_To_TowerBottom,
+    &vPath_AV_TowerBottom_To_HordeCrossroad1,
+    &vPath_AV_HordeCrossroad1_To_FrostwolfGrave,
+    &vPath_AV_HordeCrossroad1_To_HordeFortress,
+    &vPath_AV_FrostwolfGrave_To_HordeMine,
+};
+
 std::vector<BattleBotPath*> const vPaths_AB = {
     &vPath_AB_AllianceBase_to_Stables,  &vPath_AB_AllianceBase_to_GoldMine, &vPath_AB_AllianceBase_to_LumberMill,
     &vPath_AB_Stables_to_Blacksmith,    &vPath_AB_HordeBase_to_Farm,        &vPath_AB_HordeBase_to_GoldMine,
@@ -586,7 +924,7 @@ bool BGTactics::isUseful()
 
     if (bg->GetTypeID() == BATTLEGROUND_WS)
         return true;
-    if (bg->GetTypeID() != BATTLEGROUND_AB)
+    if (bg->GetTypeID() != BATTLEGROUND_AB && bg->GetTypeID() != BATTLEGROUND_AV)
         return false;
 
     std::string const name = getName();
@@ -595,7 +933,8 @@ bool BGTactics::isUseful()
         return false;
 
     // AB: attackers push through combat like the WSG committed attackers; defenders fight where they stand.
-    if (name == "move to objective" && bot->IsInCombat() && IsArathiDefender())
+    if (bg->GetTypeID() == BATTLEGROUND_AB && name == "move to objective" && bot->IsInCombat() &&
+        IsArathiDefender())
         return false;
 
     return true;
@@ -604,7 +943,8 @@ bool BGTactics::isUseful()
 bool BGTactics::Execute(Event /*event*/)
 {
     Battleground* bg = bot->GetBattleground();
-    if (!bg || (bg->GetTypeID() != BATTLEGROUND_WS && bg->GetTypeID() != BATTLEGROUND_AB))
+    if (!bg || (bg->GetTypeID() != BATTLEGROUND_WS && bg->GetTypeID() != BATTLEGROUND_AB &&
+                bg->GetTypeID() != BATTLEGROUND_AV))
     {
         botAI->ResetStrategies();
         return false;
@@ -646,6 +986,25 @@ bool BGTactics::Execute(Event /*event*/)
             return moveToArathiObjective();
         }
 
+        if (bg->GetTypeID() == BATTLEGROUND_AV)
+        {
+            if (bg->GetStatus() != STATUS_IN_PROGRESS)
+                return false;
+
+            Position const& caveSpawn =
+                bot->GetTeamId() == TEAM_HORDE ? AV_CAVE_SPAWN_HORDE : AV_CAVE_SPAWN_ALLIANCE;
+            if (bot->GetDistance(caveSpawn) < 16.0f)
+                return moveToStart(true);
+
+            if (atFlag())
+                return true;
+            if (useBuff())
+                return true;
+            if (bot->IsInCombat() && !PlayerHasFlag::IsCapturingFlag(bot))
+                return false;
+            return moveToAlteracObjective();
+        }
+
         bool const carrying =
             bg->GetFlagPickerGUIDForAI(OtherTeam(bot->GetTeamId())) == bot->GetGUID();
 
@@ -666,7 +1025,7 @@ bool BGTactics::Execute(Event /*event*/)
 
     if (name == "check objective" || name == "refresh wsg objective")
     {
-        if (bg->GetTypeID() == BATTLEGROUND_AB)
+        if (bg->GetTypeID() == BATTLEGROUND_AB || bg->GetTypeID() == BATTLEGROUND_AV)
             return selectObjective(true);
         return RefreshWsgObjective();
     }
@@ -680,10 +1039,10 @@ bool BGTactics::Execute(Event /*event*/)
     return false;
 }
 
-bool BGTactics::moveToStart()
+bool BGTactics::moveToStart(bool force)
 {
     Battleground* bg = bot->GetBattleground();
-    if (!bg || bg->GetStatus() != STATUS_WAIT_JOIN)
+    if (!bg || (!force && bg->GetStatus() != STATUS_WAIT_JOIN))
         return false;
 
     if (bg->GetTypeID() == BATTLEGROUND_AB)
@@ -693,17 +1052,24 @@ bool BGTactics::moveToStart()
                       pos.GetPositionY() + frand(-2.0f, 2.0f), pos.GetPositionZ());
     }
 
+    if (bg->GetTypeID() == BATTLEGROUND_AV)
+    {
+        Position const& pos = bot->GetTeamId() == TEAM_HORDE ? AV_WAITING_POS_HORDE : AV_WAITING_POS_ALLIANCE;
+        return MoveTo(bg->GetMapId(), pos.GetPositionX() + frand(-5.0f, 5.0f),
+                      pos.GetPositionY() + frand(-3.0f, 3.0f), pos.GetPositionZ());
+    }
+
     float x, y, z;
     BasePosition(bot->GetTeamId(), x, y, z);
     x += frand(-10.0f, 10.0f);
     y += frand(-10.0f, 10.0f);
-    return MoveTo(bot->GetMapId(), x, y, z);
+    return MoveTo(bg->GetMapId(), x, y, z);
 }
 
 bool BGTactics::RefreshWsgObjective()
 {
     Battleground* bg = bot->GetBattleground();
-    if (bg && bg->GetTypeID() == BATTLEGROUND_AB)
+    if (bg && (bg->GetTypeID() == BATTLEGROUND_AB || bg->GetTypeID() == BATTLEGROUND_AV))
         return selectObjective(true);
 
     botAI->GetAiObjectContext()->GetValue<WsgTeamAssignment>("wsg team assignment")->Reset();
@@ -717,6 +1083,8 @@ bool BGTactics::selectObjective(bool reset)
         return false;
     if (bg->GetTypeID() == BATTLEGROUND_AB)
         return selectArathiObjective(reset);
+    if (bg->GetTypeID() == BATTLEGROUND_AV)
+        return selectAlteracObjective(reset);
     if (bg->GetTypeID() != BATTLEGROUND_WS)
         return false;
 
@@ -1086,11 +1454,528 @@ void BGTactics::ClearAbPath()
     _abPathDistance = 0.0f;
 }
 
+bool BGTactics::selectAlteracObjective(bool reset)
+{
+    Battleground* bg = bot->GetBattleground();
+    if (!bg || bg->GetTypeID() != BATTLEGROUND_AV || bg->GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+
+    PositionMap& posMap = context->GetValue<PositionMap&>("position")->Get();
+    PositionInfo pos = posMap["bg objective"];
+    if (pos.isSet() && !reset)
+        return false;
+
+    TeamId const team = bot->GetTeamId();
+    TeamId const enemyTeam = OtherTeam(team);
+    uint32 const role = context->GetValue<uint32>("bg role")->Get();
+
+    auto nodeState = [&](uint8 node) { return bg->GetAlteracValleyNodeStateForAI(node); };
+    auto nodeOwner = [&](uint8 node) { return bg->GetAlteracValleyNodeOwnerForAI(node); };
+    auto nodeTotalOwner = [&](uint8 node) { return bg->GetAlteracValleyNodeTotalOwnerForAI(node); };
+    auto nodePosition = [&](uint8 node) -> Position
+    {
+        auto itr = AVNodeMovementTargets.find(node);
+        return itr != AVNodeMovementTargets.end() ? itr->second.pos : Position();
+    };
+    auto nodeSpread = [&](uint8 node) -> float
+    {
+        auto itr = AVNodeMovementTargets.find(node);
+        // Keep the random approach point close enough that atFlag can still reach the banner.
+        return itr != AVNodeMovementTargets.end() ? std::min(itr->second.maxRadius, 8.0f) : 0.0f;
+    };
+
+    // Same value for this bot all game, so re-selecting keeps the objective until the battle state changes.
+    auto stableHash = [&](uint32 guidCounter, uint32 salt) -> uint32
+    {
+        uint32 h = (guidCounter ^ (bg->GetInstanceID() << 16)) * 2654435761u + salt * 40503u;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        return h;
+    };
+    uint32 const botCounter = uint32(bot->GetGUID().GetCounter());
+    auto stableRoll = [&](uint32 salt, uint32 range) -> uint32
+    {
+        return range ? stableHash(botCounter, salt) % range : 0;
+    };
+    auto stablePick = [&](std::vector<uint8> const& nodes, uint32 salt) -> uint8
+    {
+        uint8 best = nodes.front();
+        uint32 bestScore = 0;
+        bool first = true;
+        for (uint8 node : nodes)
+        {
+            uint32 const score = stableHash(uint32(node), stableHash(botCounter, salt));
+            if (first || score > bestScore)
+            {
+                first = false;
+                best = node;
+                bestScore = score;
+            }
+        }
+        return best;
+    };
+    auto getPlayersInArea = [&](TeamId teamId, Position const& point, float range) -> uint32
+    {
+        uint32 count = 0;
+        for (auto const& [guid, bgPlayer] : bg->GetPlayers())
+        {
+            Player* player = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
+            if (!player || !player->IsAlive() || player->GetTeamId() != teamId)
+                continue;
+            if (player->GetExactDist2d(point.GetPositionX(), point.GetPositionY()) < range)
+                ++count;
+        }
+        return count;
+    };
+
+    auto setObjective = [&](Position const& target, float spread, int32 nodeId) -> bool
+    {
+        Position finalPos = spread > 0.0f ? bot->GetRandomPoint(target, spread) : target;
+        bool const changed = !_target.set || _avInstanceId != bg->GetInstanceID() || _avTargetNode != nodeId ||
+                             std::fabs(_target.x - finalPos.GetPositionX()) > 15.0f ||
+                             std::fabs(_target.y - finalPos.GetPositionY()) > 15.0f;
+        _target.set = true;
+        _target.x = finalPos.GetPositionX();
+        _target.y = finalPos.GetPositionY();
+        _target.z = finalPos.GetPositionZ();
+        _avTargetNode = nodeId;
+        _avInstanceId = bg->GetInstanceID();
+        if (changed)
+            ClearAvPath();
+        pos.Reset();
+        pos.Set(_target.x, _target.y, _target.z, bot->GetMapId());
+        posMap["bg objective"] = pos;
+        return true;
+    };
+
+    AVBotStrategy const strategy = static_cast<AVBotStrategy>(GetBotStrategyForTeam(bg, team));
+    AVBotStrategy const enemyStrategy = static_cast<AVBotStrategy>(GetBotStrategyForTeam(bg, enemyTeam));
+
+    uint8 defendersProhab = AV_DEFENDER_ROLES_BALANCED;
+    bool enableSnowfall = true;
+    switch (strategy)
+    {
+        case AV_STRATEGY_OFFENSIVE:
+            defendersProhab = AV_DEFENDER_ROLES_OFFENSIVE;
+            break;
+        case AV_STRATEGY_DEFENSIVE:
+            defendersProhab = AV_DEFENDER_ROLES_DEFENSIVE;
+            enableSnowfall = false;
+            break;
+        case AV_STRATEGY_BALANCED:
+        default:
+            defendersProhab = AV_DEFENDER_ROLES_BALANCED;
+            break;
+    }
+    if (enemyStrategy == AV_STRATEGY_DEFENSIVE)
+        defendersProhab = 0;
+
+    bool isDefender = role < defendersProhab;
+    bool const isAdvanced = !isDefender && role > 8;
+
+    std::vector<uint8> const& attackObjectives =
+        team == TEAM_HORDE ? AV_AttackObjectives_Horde : AV_AttackObjectives_Alliance;
+    std::vector<uint8> const& defendObjectives =
+        team == TEAM_HORDE ? AV_DefendObjectives_Horde : AV_DefendObjectives_Alliance;
+
+    uint32 destroyedNodes = 0;
+    for (uint8 nodeId : defendObjectives)
+        if (nodeState(nodeId) == 2)
+            ++destroyedNodes;
+
+    float const botX = bot->GetPositionX();
+    if (isDefender)
+    {
+        if ((team == TEAM_HORDE && botX >= -62.0f) || (team == TEAM_ALLIANCE && botX <= -462.0f))
+            isDefender = false;
+    }
+
+    if (isDefender && destroyedNodes > 0)
+    {
+        uint32 const switchChance = 20 + destroyedNodes * 15;
+        if (stableRoll(1, 100) < switchChance)
+            isDefender = false;
+    }
+
+    Position const& enemyBossPos = team == TEAM_HORDE ? AV_ALLIANCE_BOSS_POS : AV_HORDE_BOSS_POS;
+    Position const& ownBossPos = team == TEAM_HORDE ? AV_HORDE_BOSS_POS : AV_ALLIANCE_BOSS_POS;
+
+    uint32 towersDown = 0;
+    bool attackNodesLeft = false;
+    for (uint8 nodeId : attackObjectives)
+    {
+        uint8 const state = nodeState(nodeId);
+        if (state == 2)
+            ++towersDown;
+        else if (nodeTotalOwner(nodeId) != team)
+            attackNodesLeft = true;
+    }
+
+    bool const pushPhase = towersDown >= 2 || !attackNodesLeft || strategy == AV_STRATEGY_OFFENSIVE;
+
+    // Once the team pushes the enemy boss, only a home guard stays unless the base is under attack.
+    if (isDefender && pushPhase && role >= 2)
+    {
+        bool underThreat = false;
+        for (uint8 nodeId : defendObjectives)
+        {
+            if (nodeState(nodeId) == 1 && nodeOwner(nodeId) != team)
+                underThreat = true;
+        }
+        if (!underThreat)
+            underThreat = getPlayersInArea(enemyTeam, ownBossPos, 150.0f) > 0;
+        if (!underThreat)
+            isDefender = false;
+    }
+
+    // Engage the enemy boss only once about half the team has gathered for it.
+    uint32 const bossGatherCount =
+        std::clamp<uint32>(bg->GetPlayersCountByTeam(team == TEAM_ALLIANCE ? ALLIANCE : HORDE) / 2, 5, 20);
+
+    // --- Mine Capture ---
+    // The two bots of the team with the lowest roll take our side's mine, and go back whenever it is lost.
+    uint8 const mineType = uint8(team == TEAM_HORDE ? AV_SOUTH_MINE : AV_NORTH_MINE);
+    if (bg->GetAlteracValleyMineOwnerForAI(mineType) != team)
+    {
+        uint32 const ownHash = stableHash(botCounter, 8);
+        uint32 lowerBots = 0;
+        for (auto const& [guid, bgPlayer] : bg->GetPlayers())
+        {
+            Player* player = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
+            if (!player || player == bot || player->GetTeamId() != team || !GET_PLAYERBOT_AI(player))
+                continue;
+
+            uint32 const hash = stableHash(uint32(guid.GetCounter()), 8);
+            if (hash < ownHash || (hash == ownHash && guid.GetCounter() < bot->GetGUID().GetCounter()))
+                ++lowerBots;
+        }
+
+        if (lowerBots < 2)
+        {
+            Position const* minePositions[] = {
+                team == TEAM_HORDE ? &AV_MINE_SOUTH_1 : &AV_MINE_NORTH_1,
+                team == TEAM_HORDE ? &AV_MINE_SOUTH_2 : &AV_MINE_NORTH_2,
+                team == TEAM_HORDE ? &AV_MINE_SOUTH_3 : &AV_MINE_NORTH_3
+            };
+            return setObjective(*minePositions[stableRoll(9, 3)], 0.0f, -1);
+        }
+    }
+
+    bool objectiveSet = false;
+
+    // --- Nearby Enemy ---
+    if (urand(0, 99) < 8)
+    {
+        if (Unit* enemy = AI_VALUE(Unit*, "enemy player target"))
+        {
+            if (bot->GetDistance(enemy) < 500.0f)
+            {
+                Position enemyPos(enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ());
+                objectiveSet = setObjective(enemyPos, 0.0f, -1);
+            }
+        }
+    }
+
+    // --- Snowfall ---
+    bool const hasSnowfallRole =
+        enableSnowfall && ((team == TEAM_ALLIANCE && role < 6) || (team == TEAM_HORDE && role < 5));
+    if (!objectiveSet && hasSnowfallRole && nodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) == TEAM_NEUTRAL)
+        objectiveSet = setObjective(nodePosition(BG_AV_NODES_SNOWFALL_GRAVE),
+                                    nodeSpread(BG_AV_NODES_SNOWFALL_GRAVE), BG_AV_NODES_SNOWFALL_GRAVE);
+
+    // --- Defender Logic ---
+    if (!objectiveSet && isDefender)
+    {
+        std::vector<uint8> contestedObjectives;
+        std::vector<uint8> availableObjectives;
+        for (uint8 nodeId : defendObjectives)
+        {
+            uint8 const state = nodeState(nodeId);
+            if (state == 2)
+                continue;
+            if (state == 1)
+                contestedObjectives.push_back(nodeId);
+            else
+                availableObjectives.push_back(nodeId);
+        }
+
+        uint8 chosen = 0;
+        if (!contestedObjectives.empty())
+        {
+            chosen = stablePick(contestedObjectives, 2);
+            objectiveSet = setObjective(nodePosition(chosen), nodeSpread(chosen), chosen);
+        }
+        else if (!availableObjectives.empty())
+        {
+            chosen = stablePick(availableObjectives, 3);
+            objectiveSet = setObjective(nodePosition(chosen), nodeSpread(chosen), chosen);
+        }
+    }
+
+    // --- Retake ---
+    if (!objectiveSet)
+    {
+        int32 retakeNode = -1;
+        float retakeDist = FLT_MAX;
+        for (uint8 nodeId : defendObjectives)
+        {
+            uint8 const state = nodeState(nodeId);
+            if (state == 2 || (nodeOwner(nodeId) != enemyTeam && state != 1))
+                continue;
+            Position const p = nodePosition(nodeId);
+            float const dist = bot->GetDistance(p.GetPositionX(), p.GetPositionY(), p.GetPositionZ());
+            if (retakeNode < 0 || dist < retakeDist)
+            {
+                retakeNode = nodeId;
+                retakeDist = dist;
+            }
+        }
+        if (retakeNode >= 0 && (retakeDist < 250.0f || stableRoll(10, 100) < 25))
+        {
+            uint8 const nodeId = uint8(retakeNode);
+            objectiveSet = setObjective(nodePosition(nodeId), nodeSpread(nodeId), nodeId);
+        }
+    }
+
+    // --- Captain ---
+    if (!objectiveSet && !isDefender && bg->IsAlteracValleyCaptainAliveForAI(enemyTeam))
+    {
+        Position const& captainPos = enemyTeam == TEAM_HORDE ? AV_HORDE_CAPTAIN_POS : AV_ALLIANCE_CAPTAIN_POS;
+        if (stableRoll(4, 100) < 33 ||
+            bot->GetDistance(captainPos.GetPositionX(), captainPos.GetPositionY(), captainPos.GetPositionZ()) < 150.0f)
+            objectiveSet = setObjective(captainPos, 0.0f, -1);
+    }
+
+    // --- Enemy Boss ---
+    uint8 const lastGY = team == TEAM_HORDE ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
+    bool const ownsFinalGY = nodeOwner(lastGY) == team;
+    bool const bossGroupReady =
+        ownsFinalGY || getPlayersInArea(team, enemyBossPos, 200.0f) >= bossGatherCount;
+    if (!objectiveSet && pushPhase && bossGroupReady)
+        objectiveSet = setObjective(enemyBossPos, 0.0f, -1);
+
+    // --- Attacker Logic ---
+    if (!objectiveSet)
+    {
+        std::vector<uint8> candidates;
+        std::vector<uint8> assaultedByTeam;
+
+        // Nodes we are assaulting still fill the window, so it doesn't slide forward and back as they flip.
+        size_t const windowSize = isAdvanced ? 1
+                                              : strategy == AV_STRATEGY_OFFENSIVE ? 3
+                                              : strategy == AV_STRATEGY_DEFENSIVE ? 1
+                                                                                  : 2;
+        for (uint8 nodeId : attackObjectives)
+        {
+            uint8 const state = nodeState(nodeId);
+            if (state == 2 || nodeTotalOwner(nodeId) == team)
+                continue;
+
+            if (state == 1 && nodeOwner(nodeId) == team)
+                assaultedByTeam.push_back(nodeId);
+            else
+                candidates.push_back(nodeId);
+
+            if (!candidates.empty() && candidates.size() + assaultedByTeam.size() >= windowSize)
+                break;
+        }
+
+        if (!assaultedByTeam.empty() && stableRoll(5, 100) < 25)
+        {
+            uint8 const nodeId = stablePick(assaultedByTeam, 6);
+            objectiveSet = setObjective(nodePosition(nodeId), nodeSpread(nodeId), nodeId);
+        }
+        else if (!candidates.empty())
+        {
+            uint8 const nodeId = stablePick(candidates, 7);
+            objectiveSet = setObjective(nodePosition(nodeId), nodeSpread(nodeId), nodeId);
+        }
+        else
+        {
+            Position const& waitPos = team == TEAM_HORDE ? AV_BOSS_WAIT_H : AV_BOSS_WAIT_A;
+            objectiveSet = setObjective(waitPos, 5.0f, -1);
+            if (!bossGroupReady)
+                return objectiveSet;
+            objectiveSet = setObjective(enemyBossPos, 0.0f, -1);
+        }
+    }
+
+    return objectiveSet;
+}
+
+bool BGTactics::moveToAlteracObjective()
+{
+    Battleground* bg = bot->GetBattleground();
+    if (!bg || bg->GetTypeID() != BATTLEGROUND_AV || bg->GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+
+    if (!_target.set || _avInstanceId != bg->GetInstanceID())
+    {
+        if (!selectAlteracObjective(true))
+            return false;
+    }
+    if (!_target.set)
+        return false;
+
+    constexpr float tolerance = 4.0f;
+    if (bot->GetExactDist2d(_target.x, _target.y) < tolerance)
+    {
+        ClearAvPath();
+        return false;
+    }
+
+    if (!_avPath)
+        SelectAvPath();
+
+    if (_avPath)
+    {
+        if (MoveToAvWaypoint())
+            return true;
+        if (_avPath)
+            return false;
+    }
+
+    return MoveTo(bot->GetMapId(), _target.x, _target.y, _target.z);
+}
+
+bool BGTactics::SelectAvPath()
+{
+    Battleground* bg = bot->GetBattleground();
+    if (!bg || bg->GetTypeID() != BATTLEGROUND_AV || !_target.set)
+        return false;
+
+    Position const goal(_target.x, _target.y, _target.z, 0.0f);
+    float chosenPathScore = FLT_MAX;
+    BattleBotPath* chosenPath = nullptr;
+    uint32 chosenPathPoint = 0;
+    bool chosenPathReverse = false;
+
+    for (BattleBotPath* path : vPaths_AV)
+    {
+        if (!path || path->size() < 2)
+            continue;
+
+        BattleBotWaypoint const& startPoint = path->front();
+        BattleBotWaypoint const& endPoint = path->back();
+        float const startDist = goal.GetExactDist(startPoint.x, startPoint.y, startPoint.z);
+        float const endDist = goal.GetExactDist(endPoint.x, endPoint.y, endPoint.z);
+        bool const reverse = startDist < endDist;
+
+        int closestIndex = -1;
+        float closestDist = FLT_MAX;
+        for (uint32 i = 0; i < path->size(); ++i)
+        {
+            float const distance = bot->GetDistance(path->at(i).x, path->at(i).y, path->at(i).z);
+            if (distance < closestDist)
+            {
+                closestDist = distance;
+                closestIndex = int(i);
+            }
+        }
+
+        constexpr float avResumeRadius = 80.0f;
+        if (closestIndex < 0 || closestDist > avResumeRadius)
+            continue;
+
+        uint32 const exitIndex = reverse ? 0 : uint32(path->size() - 1);
+        if (uint32(closestIndex) == exitIndex)
+            continue;
+
+        uint32 const entryPoint = reverse ? uint32(closestIndex) - 1 : uint32(closestIndex) + 1;
+        if (entryPoint >= path->size())
+            continue;
+
+        float const distToDestination = reverse ? startDist : endDist;
+        float const pathScore = (closestDist < 8.0f ? 0.0f : (closestDist - 8.0f) * 8.0f) + distToDestination;
+        if (pathScore < chosenPathScore)
+        {
+            chosenPathScore = pathScore;
+            chosenPath = path;
+            chosenPathPoint = uint32(closestIndex);
+            chosenPathReverse = reverse;
+        }
+    }
+
+    if (!chosenPath)
+        return false;
+
+    _avPath = chosenPath;
+    _avReverse = chosenPathReverse;
+    _avNextPoint = chosenPathReverse ? chosenPathPoint - 1 : chosenPathPoint + 1;
+    _avGoalX = _target.x;
+    _avGoalY = _target.y;
+    _avPathMs = getMSTime();
+    BattleBotWaypoint const& next = _avPath->at(_avNextPoint);
+    _avPathDistance = bot->GetDistance(next.x, next.y, next.z);
+    return true;
+}
+
+bool BGTactics::MoveToAvWaypoint()
+{
+    if (!_avPath || _avNextPoint >= _avPath->size())
+    {
+        ClearAvPath();
+        return false;
+    }
+
+    BattleBotWaypoint const& next = _avPath->at(_avNextPoint);
+    constexpr float waypointRadius = 8.0f;
+    float const distance = bot->GetDistance(next.x, next.y, next.z);
+    bool const moving = bot->isMoving();
+
+    if (distance <= waypointRadius)
+    {
+        bool const atEnd = _avReverse ? _avNextPoint == 0 : _avNextPoint + 1 == _avPath->size();
+        if (atEnd)
+        {
+            ClearAvPath();
+            return false;
+        }
+        _avNextPoint = _avReverse ? _avNextPoint - 1 : _avNextPoint + 1;
+        _avPathMs = getMSTime();
+        BattleBotWaypoint const& following = _avPath->at(_avNextPoint);
+        _avPathDistance = bot->GetDistance(following.x, following.y, following.z);
+        return MoveTo(bot->GetMapId(), following.x, following.y, following.z);
+    }
+
+    uint32 const now = getMSTime();
+    if (!_avPathMs)
+        _avPathMs = now;
+    constexpr uint32 stalledAfterMs = 12000;
+    if (now - _avPathMs >= stalledAfterMs)
+    {
+        if (_avPathDistance - distance < 3.0f)
+        {
+            ClearAvPath();
+            return false;
+        }
+        _avPathMs = now;
+        _avPathDistance = distance;
+    }
+
+    if (moving && distance > waypointRadius)
+        return false;
+
+    return MoveTo(bot->GetMapId(), next.x, next.y, next.z);
+}
+
+void BGTactics::ClearAvPath()
+{
+    _avPath = nullptr;
+    _avNextPoint = 0;
+    _avReverse = false;
+    _avPathMs = 0;
+    _avPathDistance = 0.0f;
+}
+
 bool BGTactics::moveToObjective()
 {
     Battleground* bg = bot->GetBattleground();
     if (bg && bg->GetTypeID() == BATTLEGROUND_AB)
         return moveToArathiObjective();
+    if (bg && bg->GetTypeID() == BATTLEGROUND_AV)
+        return moveToAlteracObjective();
 
     bool const carrying =
         bg && bg->GetFlagPickerGUIDForAI(OtherTeam(bot->GetTeamId())) == bot->GetGUID();
@@ -1123,6 +2008,13 @@ void BGTactics::resetObjective()
     _abTargetNodeState = 0;
     _abInstanceId = 0;
     ClearAbPath();
+    _avTargetNode = -1;
+    _avInstanceId = 0;
+    ClearAvPath();
+    PositionMap& posMap = context->GetValue<PositionMap&>("position")->Get();
+    PositionInfo pos = posMap["bg objective"];
+    pos.Reset();
+    posMap["bg objective"] = pos;
     bot->StopMoving();
     bot->GetMotionMaster()->Clear();
 }
@@ -1182,6 +2074,69 @@ bool BGTactics::atFlag()
 
         if (bot->IsMounted())
             bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+        bestBanner->Use(bot);
+        return true;
+    }
+
+    if (bg->GetTypeID() == BATTLEGROUND_AV)
+    {
+        TeamId const team = bot->GetTeamId();
+        int32 bestNode = -1;
+        float bestNodeDist = 25.0f;
+        for (uint8 node = 0; node < BG_AV_NODES_MAX; ++node)
+        {
+            uint8 const state = bg->GetAlteracValleyNodeStateForAI(node);
+            TeamId const owner = bg->GetAlteracValleyNodeOwnerForAI(node);
+            TeamId const totalOwner = bg->GetAlteracValleyNodeTotalOwnerForAI(node);
+            bool const canAssault = state == 3 && owner != team;
+            bool const canDefend =
+                state == 1 && owner != team && (totalOwner == team || totalOwner == TEAM_NEUTRAL);
+            if (!canAssault && !canDefend)
+                continue;
+
+            auto itr = AVNodeMovementTargets.find(node);
+            if (itr == AVNodeMovementTargets.end())
+                continue;
+            float const distance =
+                bot->GetExactDist2d(itr->second.pos.GetPositionX(), itr->second.pos.GetPositionY());
+            if (distance < bestNodeDist)
+            {
+                bestNodeDist = distance;
+                bestNode = node;
+            }
+        }
+
+        if (bestNode < 0)
+            return false;
+
+        Position const& nodePos = AVNodeMovementTargets.at(uint8(bestNode)).pos;
+        GameObject* bestBanner = nullptr;
+        float bestBannerDist = 30.0f;
+        for (uint32 entry : AV_BANNER_ENTRIES)
+        {
+            GameObject* banner = bot->FindNearestGameObject(entry, 30.0f);
+            if (!banner || !banner->isSpawned())
+                continue;
+            if (banner->GetExactDist2d(nodePos.GetPositionX(), nodePos.GetPositionY()) > 25.0f)
+                continue;
+            float const distance = bot->GetDistance(banner);
+            if (distance < bestBannerDist)
+            {
+                bestBannerDist = distance;
+                bestBanner = banner;
+            }
+        }
+
+        if (!bestBanner)
+            return false;
+
+        if (bot->IsMounted())
+            bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+        if (bot->IsInDisallowedMountForm())
+            bot->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+        if (bot->GetDistance(bestBanner) > 5.0f)
+            return MoveTo(bot->GetMapId(), bestBanner->GetPositionX(), bestBanner->GetPositionY(),
+                          bestBanner->GetPositionZ());
         bestBanner->Use(bot);
         return true;
     }

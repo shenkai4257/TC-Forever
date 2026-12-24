@@ -1147,11 +1147,12 @@ struct SupportedBg
     char const* InstancesKey;
 };
 
-// 1.60 battlegrounds restored for bots. AV and the other templates are not wired into the bot layer yet.
+// 1.60 battlegrounds restored for bots.
 SupportedBg const SupportedBgs[] =
 {
     { BATTLEGROUND_WS, "WSG", "Playerbot.Bg.Wsg.Instances" },
     { BATTLEGROUND_AB, "AB",  "Playerbot.Bg.Ab.Instances"  },
+    { BATTLEGROUND_AV, "AV",  "Playerbot.Bg.Av.Instances"  },
 };
 
 bool GetBgQueueInfo(BattlegroundTypeId type, BattlegroundTemplate const*& bgTemplate,
@@ -1169,11 +1170,11 @@ bool GetBgQueueInfo(BattlegroundTypeId type, BattlegroundTemplate const*& bgTemp
 
 bool IsSupportedBg(BattlegroundTypeId type)
 {
-    return type == BATTLEGROUND_WS || type == BATTLEGROUND_AB;
+    return type == BATTLEGROUND_WS || type == BATTLEGROUND_AB || type == BATTLEGROUND_AV;
 }
 }
 
-// 12.x counterpart of AC's CheckBgQueue(): snapshot the supported battleground queues (WSG, AB) and
+// 12.x counterpart of AC's CheckBgQueue(): snapshot the supported battleground queues (WSG, AB, AV) and
 // running instances so the join decision has live per-bracket / per-team numbers. AC runs it on a
 // boost thread every 35 s; here the manager tick refreshes it right before it fills a queue, and the
 // bots' own "bg join" action reads the same table, so both paths agree on how many slots are still needed.
@@ -1386,6 +1387,8 @@ void RandomPlayerbotMgr::LogBattlegroundInfo()
         uint32 scoreAlliance = 0;
         uint32 scoreHorde = 0;
         uint8 nodes[5] = {};
+        uint8 avNodes[15] = {};
+        uint8 avMines[2] = {};
     };
     std::map<uint32, InstanceSummary> instances;
     for (auto const& [guid, bot] : playerBots)
@@ -1407,6 +1410,13 @@ void RandomPlayerbotMgr::LogBattlegroundInfo()
             if (summary.type == BATTLEGROUND_AB)
                 for (uint8 node = 0; node < 5; ++node)
                     summary.nodes[node] = bg->GetArathiNodeStateForAI(node);
+            else if (summary.type == BATTLEGROUND_AV)
+            {
+                for (uint8 node = 0; node < 15; ++node)
+                    summary.avNodes[node] = bg->GetAlteracValleyNodeStateForAI(node);
+                for (uint8 mine = 0; mine < 2; ++mine)
+                    summary.avMines[mine] = uint8(bg->GetAlteracValleyMineOwnerForAI(mine));
+            }
         }
 
         bool const alliance = bot->GetTeamId() == TEAM_ALLIANCE;
@@ -1443,6 +1453,16 @@ void RandomPlayerbotMgr::LogBattlegroundInfo()
                         instanceId, summary.alliance, summary.horde, summary.scoreAlliance, summary.scoreHorde,
                         summary.nodes[0], summary.nodes[1], summary.nodes[2], summary.nodes[3], summary.nodes[4],
                         summary.inCombat, summary.pvpFlagged, summary.hasVictim);
+        else if (summary.type == BATTLEGROUND_AV)
+            TC_LOG_INFO("playerbots",
+                        "AV instance {}: bots A:{} H:{} resources {} - {} mines {}/{} nodes "
+                        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{} inCombat {} pvp {} victim {}",
+                        instanceId, summary.alliance, summary.horde, summary.scoreAlliance, summary.scoreHorde,
+                        summary.avMines[0], summary.avMines[1], summary.avNodes[0], summary.avNodes[1],
+                        summary.avNodes[2], summary.avNodes[3], summary.avNodes[4], summary.avNodes[5],
+                        summary.avNodes[6], summary.avNodes[7], summary.avNodes[8], summary.avNodes[9],
+                        summary.avNodes[10], summary.avNodes[11], summary.avNodes[12], summary.avNodes[13],
+                        summary.avNodes[14], summary.inCombat, summary.pvpFlagged, summary.hasVictim);
         else
             TC_LOG_INFO("playerbots",
                         "BG instance {}: bots A:{} H:{} carriers {} inCombat {} pvp {} victim {} nearOwnBase {} "
@@ -1582,7 +1602,9 @@ void RandomPlayerbotMgr::UpdateBgLeavers()
         if (!bg || !IsSupportedBg(bg->GetTypeID()) || bg->GetStatus() != STATUS_WAIT_LEAVE)
             continue;
 
-        char const* name = bg->GetTypeID() == BATTLEGROUND_AB ? "AB" : "WSG";
+        char const* name = bg->GetTypeID() == BATTLEGROUND_AB ? "AB"
+                           : bg->GetTypeID() == BATTLEGROUND_AV ? "AV"
+                                                                : "WSG";
         TC_LOG_INFO("playerbots", "BG leave: {} lvl {} leaves finished {} (instance {}), {} ms left", bot->GetName(),
                     bot->GetLevel(), name, bg->GetInstanceID(), bg->GetRemainingTime());
         bot->LeaveBattleground(true);
@@ -1594,6 +1616,8 @@ void RandomPlayerbotMgr::UpdateBgLeavers()
             botAI->ChangeStrategy("-warsong", BOT_STATE_NON_COMBAT);
             botAI->ChangeStrategy("-arathi", BOT_STATE_COMBAT);
             botAI->ChangeStrategy("-arathi", BOT_STATE_NON_COMBAT);
+            botAI->ChangeStrategy("-alterac", BOT_STATE_COMBAT);
+            botAI->ChangeStrategy("-alterac", BOT_STATE_NON_COMBAT);
             botAI->ResetStrategies();
             botAI->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
             botAI->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);

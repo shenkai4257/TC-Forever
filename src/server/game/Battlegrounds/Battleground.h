@@ -407,6 +407,11 @@ class TC_GAME_API Battleground
         uint8 GetFlagStateForAI(TeamId flagTeam) const;
         ObjectGuid GetFlagPickerGUIDForAI(TeamId flagTeam) const;
         uint8 GetArathiNodeStateForAI(uint8 node) const;
+        uint8 GetAlteracValleyNodeStateForAI(uint8 node) const;
+        TeamId GetAlteracValleyNodeOwnerForAI(uint8 node) const;
+        TeamId GetAlteracValleyNodeTotalOwnerForAI(uint8 node) const;
+        TeamId GetAlteracValleyMineOwnerForAI(uint8 mine) const;
+        bool IsAlteracValleyCaptainAliveForAI(TeamId team) const;
 
         // Location
         uint32 GetMapId() const;

@@ -5,6 +5,7 @@
  */
 
 #include "ReleaseSpiritAction.h"
+#include "Battleground.h"
 #include "CellImpl.h"
 #include "Corpse.h"
 #include "Event.h"
@@ -98,6 +99,16 @@ bool AutoReleaseSpiritAction::Execute(Event /*event*/)
     bot->DurabilityRepairAll(false, 1.0f, false);
     LogRelease("auto released");
 
+    // Alterac Valley has neutral spirit guides at Snowfall and its graveyards follow node control.
+    // RepopAtGraveyard plus the nearest-spirit-guide search below would send every ghost to whichever
+    // guide happens to be in a loaded cell (usually the uncontrolled central Snowfall guides), so AV
+    // respawns at an owned graveyard directly instead.
+    if (bot->InBattleground() && bot->GetBattleground()->GetTypeID() == BATTLEGROUND_AV)
+    {
+        LogRelease("releases spirit");
+        return HandleBattlegroundSpiritHealer();
+    }
+
     botAI->RunOnWorldThread("repop", [](Player* bot) {
         WorldPacket rawRepop(CMSG_REPOP_REQUEST);
         WorldPackets::Misc::RepopRequest repop(std::move(rawRepop));
@@ -138,6 +149,65 @@ bool AutoReleaseSpiritAction::HandleBattlegroundSpiritHealer()
         bot->HasAura(SPELL_WAITING_FOR_RESURRECT))
     {
         return false;
+    }
+
+    if (Battleground* bg = bot->GetBattleground(); bg && bg->GetTypeID() == BATTLEGROUND_AV)
+    {
+        // Graveyard nodes 0..6; positions are the spirit guide spawn points of the classic map.
+        static Position const avGraveyards[] =
+        {
+            { 643.0f, 44.0f, 69.7402f, 0.0f },          // First Aid Station
+            { 676.0f, -374.0f, 30.0f, 0.0f },           // Stormpike Graveyard
+            { 73.4178f, -496.433f, 48.7319f, 0.0f },    // Stonehearth Graveyard
+            { -157.637f, 31.249f, 77.053f, 0.0f },      // Snowfall Graveyard
+            { -531.218f, -405.231f, 49.5514f, 0.0f },   // Iceblood Graveyard
+            { -1090.48f, -253.309f, 57.6724f, 0.0f },   // Frostwolf Graveyard
+            { -1496.07f, -333.338f, 101.135f, 0.0f },   // Frostwolf Relief Hut
+        };
+
+        TeamId const team = bot->GetTeamId();
+        Position const fallback = team == TEAM_ALLIANCE ? Position(872.46f, -491.571f, 96.546f, 0.0f)
+                                                       : Position(-1437.127f, -608.382f, 51.185f, 0.0f);
+        Position respawn = fallback;
+        float bestDistance = FLT_MAX;
+        bool found = false;
+        for (uint8 node = 0; node < std::size(avGraveyards); ++node)
+        {
+            if (bg->GetAlteracValleyNodeOwnerForAI(node) != team ||
+                bg->GetAlteracValleyNodeStateForAI(node) != 3)
+                continue;
+
+            float const distance = bot->GetDistance(avGraveyards[node].GetPositionX(),
+                                                    avGraveyards[node].GetPositionY(),
+                                                    avGraveyards[node].GetPositionZ());
+            if (!found || distance < bestDistance)
+            {
+                found = true;
+                bestDistance = distance;
+                respawn = avGraveyards[node];
+            }
+        }
+
+        if (bot->GetExactDist2d(respawn.GetPositionX(), respawn.GetPositionY()) >= INTERACTION_DISTANCE)
+        {
+            bot->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::LeaveWorld | SpellAuraInterruptFlags::EnterWorld);
+            bot->TeleportTo(bg->GetMapId(), respawn.GetPositionX(), respawn.GetPositionY(),
+                            respawn.GetPositionZ(), 0.f);
+            RESET_AI_VALUE(bool, "combat::self target");
+            RESET_AI_VALUE(WorldPosition, "current position");
+            TC_LOG_INFO("playerbots", "BG release: {} AV respawn move to ({:.1f}, {:.1f}, {:.1f})",
+                        bot->GetName(), respawn.GetPositionX(), respawn.GetPositionY(), respawn.GetPositionZ());
+            return true;
+        }
+
+        bot->ResurrectPlayer(0.5f);
+        bot->SpawnCorpseBones();
+        RESET_AI_VALUE(bool, "combat::self target");
+        RESET_AI_VALUE(Unit*, "current target");
+        bot->SetTarget(ObjectGuid::Empty);
+        TC_LOG_INFO("playerbots", "BG release: {} resurrected at AV graveyard ({:.1f}, {:.1f}, {:.1f})",
+                    bot->GetName(), respawn.GetPositionX(), respawn.GetPositionY(), respawn.GetPositionZ());
+        return true;
     }
 
     float bgRange = 2000.0f;
