@@ -3968,6 +3968,50 @@ ClassicSpellValue::Cost const* SpellMgr::GetClassicSpellCost(uint32 spellId) con
     return Trinity::Containers::MapGetValuePtr(mClassicSpellCosts, spellId);
 }
 
+// Forever.VanillaPermafrost = 1: restores flat chill duration bonuses.
+// Runs before LoadSpellInfoStore so server and client data match.
+void SpellMgr::LoadForeverVanillaPermafrost()
+{
+    if (!sWorld->getBoolConfig(CONFIG_FOREVER_VANILLA_PERMAFROST))
+        return;
+
+    SpellEffectEntry const* effect = sSpellEffectStore.LookupEntry(688063);
+    TraitDefinitionEntry const* trait = sTraitDefinitionStore.LookupEntry(135306);
+
+    CurvePointEntry const* points[] =
+    {
+        sCurvePointStore.LookupEntry(241090),
+        sCurvePointStore.LookupEntry(241091),
+        sCurvePointStore.LookupEntry(241092)
+    };
+
+    if (!effect || !trait || !points[0] || !points[1] || !points[2])
+    {
+        TC_LOG_ERROR("server.loading", "Forever.VanillaPermafrost: required DB2 records missing");
+        return;
+    }
+
+    // Restore the flat duration modifier and maximum rank bonus.
+    const_cast<SpellEffectEntry*>(effect)->EffectAura = 107;
+    const_cast<SpellEffectEntry*>(effect)->EffectBasePoints = 3000.0f;
+    DB2HotfixGeneratorBase::AddClientHotfix(sSpellEffectStore.GetTableHash(), effect->ID);
+
+    // Restore duration bonuses of 1, 2 and 3 seconds.
+    for (std::size_t i = 0; i < std::size(points); ++i)
+    {
+        const_cast<CurvePointEntry*>(points[i])->Pos.Y = float((i + 1) * 1000);
+        DB2HotfixGeneratorBase::AddClientHotfix(sCurvePointStore.GetTableHash(), points[i]->ID);
+    }
+
+    // Update the talent tooltip.
+    const_cast<TraitDefinitionEntry*>(trait)->OverrideDescription.Str[LOCALE_enUS] =
+        "Extends Chill effects by $/1000;s1 sec and increases their movement speed reduction by $s2%.";
+
+    DB2HotfixGeneratorBase::AddClientHotfix(sTraitDefinitionStore.GetTableHash(), trait->ID);
+
+    TC_LOG_INFO("server.loading", ">> Forever.VanillaPermafrost = 1: vanilla duration bonuses enabled");
+}
+
 // Forever.VanillaAoE = 1: the vanilla Consecration and Improved Blizzard (ClassicVanillaAoe.h). The spell scripts do the
 // damage and the chill; here the client gets the same numbers for its tooltips. Only the client's copy of these rows changes: the
 // server's spells were built from the DB2 before this runs, and the talent curve is read from DB2Manager's own copy.
@@ -4020,6 +4064,211 @@ void SpellMgr::LoadForeverVanillaAoe()
     }
 
     TC_LOG_INFO("server.loading", ">> Forever.VanillaAoE = 1: vanilla Consecration and Improved Blizzard ({} client rows sent)", sent);
+}
+
+// Giosys: Optional vanilla Cone of Cold control effects.
+void SpellMgr::LoadForeverVanillaConeOfCold()
+{
+    if (!sWorld->getBoolConfig(CONFIG_FOREVER_VANILLA_CONE_OF_COLD))
+        return;
+
+    constexpr uint32 ranks[] = { 120, 8492, 10159, 10160, 10161 };
+
+    auto isConeOfColdRank = [&ranks](uint32 spellId)
+    {
+        for (uint32 rank : ranks)
+            if (rank == spellId)
+                return true;
+
+        return false;
+    };
+
+    auto isExtraTargetEffect = [](int32 index, float value)
+    {
+        return (index == 2 && value == 4.0f)
+            || (index == 3 && value == -10.0f)
+            || (index == 4 && value == 3.0f);
+    };
+
+    SpellDurationEntry const* duration = nullptr;
+
+    for (SpellDurationEntry const* candidate : sSpellDurationStore)
+    {
+        if (candidate->Duration == 8000 &&
+            candidate->MaxDuration == 8000 &&
+            candidate->DurationPerLevel == 0 &&
+            candidate->DurationPerResource == 0 &&
+            candidate->ID <= 0xFFFF)
+        {
+            duration = candidate;
+            break;
+        }
+    }
+
+    if (!duration)
+    {
+        TC_LOG_ERROR("server.loading",
+            "Forever.VanillaConeOfCold: no suitable eight-second duration record found");
+        return;
+    }
+
+    uint32 modified = 0;
+    uint32 sent = 0;
+
+    // Apply server-side spell mechanics.
+    for (uint32 spellId : ranks)
+    {
+        for (SpellInfo const& constInfo : _GetSpellInfo(spellId))
+        {
+            if (constInfo.GetEffects().empty())
+                continue;
+
+            SpellInfo& info = const_cast<SpellInfo&>(constInfo);
+            SpellEffectInfo& slow =
+                const_cast<SpellEffectInfo&>(info.GetEffect(EFFECT_0));
+
+            if (slow.ApplyAuraName != SPELL_AURA_MOD_DECREASE_SPEED)
+                continue;
+
+            slow.BasePoints = -50.0f;
+            info.DurationEntry = duration;
+
+            for (SpellEffectInfo const& constEffect : info.GetEffects())
+            {
+                if (constEffect.Effect == SPELL_EFFECT_DUMMY &&
+                    isExtraTargetEffect(
+                        static_cast<int32>(constEffect.EffectIndex),
+                        constEffect.BasePoints))
+                {
+                    SpellEffectInfo& effect =
+                        const_cast<SpellEffectInfo&>(constEffect);
+
+                    effect.BasePoints = 0.0f;
+                }
+            }
+
+            ++modified;
+        }
+    }
+
+    // Update client-side spell effect values.
+    for (SpellEffectEntry const* entry : sSpellEffectStore)
+    {
+        if (!isConeOfColdRank(entry->SpellID))
+            continue;
+
+        if (entry->EffectIndex == EFFECT_0 &&
+            entry->EffectAura == SPELL_AURA_MOD_DECREASE_SPEED)
+        {
+            const_cast<SpellEffectEntry*>(entry)->EffectBasePoints = -50.0f;
+        }
+        else if (entry->Effect == SPELL_EFFECT_DUMMY &&
+            isExtraTargetEffect(entry->EffectIndex, entry->EffectBasePoints))
+        {
+            const_cast<SpellEffectEntry*>(entry)->EffectBasePoints = 0.0f;
+        }
+        else
+            continue;
+
+        DB2HotfixGeneratorBase::AddClientHotfix(
+            sSpellEffectStore.GetTableHash(), entry->ID);
+
+        ++sent;
+    }
+
+    // Update only Cone of Cold's duration references.
+    for (SpellMiscEntry const* misc : sSpellMiscStore)
+    {
+        if (!isConeOfColdRank(misc->SpellID))
+            continue;
+
+        const_cast<SpellMiscEntry*>(misc)->DurationIndex =
+            static_cast<uint16>(duration->ID);
+
+        DB2HotfixGeneratorBase::AddClientHotfix(
+            sSpellMiscStore.GetTableHash(), misc->ID);
+
+        ++sent;
+    }
+
+
+    // Giosys: Restore the vanilla Cone of Cold tooltip.
+    constexpr uint32 spellDescriptionTableHash = 3776013982;
+
+    for (uint32 spellId : ranks)
+    {
+        uint32 descriptionLocales = 0;
+
+        for (uint32 localeIndex = 0; localeIndex < TOTAL_LOCALES; ++localeIndex)
+        {
+            LocaleConstant locale = LocaleConstant(localeIndex);
+
+            if (!IsValidLocale(locale))
+                continue;
+
+            auto const* blob = sDB2Manager.GetHotfixBlobData(
+                spellDescriptionTableHash, spellId, locale);
+
+            if (!blob || blob->empty())
+                continue;
+
+            std::string record(
+                reinterpret_cast<char const*>(blob->data()),
+                blob->size());
+
+            auto rankEnd = record.find('\0');
+
+            if (rankEnd == std::string::npos)
+                continue;
+
+            auto descriptionStart = rankEnd + 1;
+            auto descriptionEnd = record.find('\0', descriptionStart);
+
+            if (descriptionEnd == std::string::npos)
+                continue;
+
+            std::string description = record.substr(
+                descriptionStart, descriptionEnd - descriptionStart);
+
+            auto durationEnd = description.find("$d.");
+
+            if (durationEnd == std::string::npos)
+                continue;
+
+            auto cutStart = durationEnd + 3;
+
+            if (description.find("$10161s3", cutStart) == std::string::npos ||
+                description.find("$10161s4", cutStart) == std::string::npos ||
+                description.find("$10161s5", cutStart) == std::string::npos)
+                continue;
+
+            auto cutEnd = description.find_last_not_of("\r\n") + 1;
+
+            if (cutEnd <= cutStart)
+                continue;
+
+            auto& mutableBlob = const_cast<std::vector<uint8>&>(*blob);
+
+            mutableBlob.erase(
+                mutableBlob.begin() + descriptionStart + cutStart,
+                mutableBlob.begin() + descriptionStart + cutEnd);
+
+            descriptionLocales |= (1u << localeIndex);
+        }
+
+        if (descriptionLocales != 0)
+        {
+            DB2HotfixGeneratorBase::AddClientHotfix(
+                spellDescriptionTableHash, spellId, descriptionLocales);
+
+            ++sent;
+        }
+    }
+
+    TC_LOG_INFO("server.loading",
+        ">> Forever.VanillaConeOfCold = 1: 50% slow, 8 sec "
+        "({} server spells modified, {} client rows sent, DurationID={})",
+        modified, sent, duration->ID);
 }
 
 // Classic 1.60 (Forever): the bundles a labeled Waylaid Crate takes. The client lists them only in the Stock Crate spell's text
