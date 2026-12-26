@@ -559,6 +559,51 @@ uint8 Battleground::GetArathiNodeStateForAI(uint8 node) const
     return 0;
 }
 
+uint8 Battleground::GetAlteracValleyNodeStateForAI(uint8 node) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetAlteracValleyNodeStateForAI(node);
+
+    return 0;
+}
+
+TeamId Battleground::GetAlteracValleyNodeOwnerForAI(uint8 node) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetAlteracValleyNodeOwnerForAI(node);
+
+    return TEAM_NEUTRAL;
+}
+
+TeamId Battleground::GetAlteracValleyNodeTotalOwnerForAI(uint8 node) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetAlteracValleyNodeTotalOwnerForAI(node);
+
+    return TEAM_NEUTRAL;
+}
+
+TeamId Battleground::GetAlteracValleyMineOwnerForAI(uint8 mine) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->GetAlteracValleyMineOwnerForAI(mine);
+
+    return TEAM_NEUTRAL;
+}
+
+bool Battleground::IsAlteracValleyCaptainAliveForAI(TeamId team) const
+{
+    if (BattlegroundMap* map = FindBgMap())
+        if (BattlegroundScript* script = map->GetBattlegroundScript())
+            return script->IsAlteracValleyCaptainAliveForAI(team);
+
+    return false;
+}
+
 WorldSafeLocsEntry const* Battleground::GetTeamStartPosition(TeamId teamId) const
 {
     ASSERT(teamId < TEAM_NEUTRAL);

@@ -56,6 +56,14 @@ public:
     // Classic Arathi Basin node state (node: 0 stables, 1 blacksmith, 2 farm, 3 lumber mill, 4 gold mine):
     // 0 neutral, 1 Alliance occupied, 2 Horde occupied, 3 Alliance contested, 4 Horde contested.
     virtual uint8 GetArathiNodeStateForAI([[maybe_unused]] uint8 node) const { return 0; }
+    // Classic Alterac Valley objective state. Node state uses BG_AV_States numbering:
+    // 1 assaulted, 2 destroyed, 3 controlled. Owners are TeamId values (2 = neutral).
+    virtual uint8 GetAlteracValleyNodeStateForAI([[maybe_unused]] uint8 node) const { return 0; }
+    virtual TeamId GetAlteracValleyNodeOwnerForAI([[maybe_unused]] uint8 node) const { return TEAM_NEUTRAL; }
+    virtual TeamId GetAlteracValleyNodeTotalOwnerForAI([[maybe_unused]] uint8 node) const { return TEAM_NEUTRAL; }
+    // Mine: 0 Irondeep (north), 1 Coldtooth (south).
+    virtual TeamId GetAlteracValleyMineOwnerForAI([[maybe_unused]] uint8 mine) const { return TEAM_NEUTRAL; }
+    virtual bool IsAlteracValleyCaptainAliveForAI([[maybe_unused]] TeamId team) const { return false; }
 
     void TriggerGameEvent(uint32 gameEventId, WorldObject* source = nullptr, WorldObject* target = nullptr) override;
 
